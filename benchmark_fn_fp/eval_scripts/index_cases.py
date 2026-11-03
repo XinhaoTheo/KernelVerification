@@ -35,6 +35,8 @@ def curation_lines(details, *, trace_prefix="traces_glm/"):
                             key=case_sort_key) for status in CURATION_LABELS}
     if not any(groups.values()):
         return []
+    else:
+        pass
     lines = ["## 实验后的保留分组", "",
              "这是后续整理状态，原始题库来源与全部实验统计保留。"
              "单次观察到增益不代表稳定优势；本分组包含未写入成功案例总表的历史候选。"
@@ -44,19 +46,21 @@ def curation_lines(details, *, trace_prefix="traces_glm/"):
         if cases:
             links = "、".join(f"[{case}]({trace_prefix}{case}/)" for case in cases)
             lines.append(f"| {CURATION_LABELS[status]} | {links} |")
+        else:
+            pass
     return lines + [""]
 
 
-def _relative(value):
+def relative(value):
     value = str(value)
     return value.removeprefix("benchmark_fn_fp/")
 
 
-def _cell(value):
+def cell(value):
     return str(value or "—").replace("|", "\\|").replace("\n", " ")
 
 
-def _case_ranges(cases):
+def case_ranges(cases):
     """List each contiguous numeric range without filling gaps in the registry."""
     ranges = []
     start = previous = None
@@ -68,11 +72,17 @@ def _case_ranges(cases):
         if start is not None and not consecutive:
             ranges.append(f"`{start}`" if start == previous else f"`{start}`–`{previous}`")
             start = None
+        else:
+            pass
         if start is None:
             start = case
+        else:
+            pass
         previous, previous_key = case, key
     if start is not None:
         ranges.append(f"`{start}`" if start == previous else f"`{start}`–`{previous}`")
+    else:
+        pass
     return "、".join(ranges) or "无"
 
 
@@ -81,6 +91,8 @@ def main():
     details = registry.get("case_details", {})
     if not details:
         raise ValueError("case_map.json has no canonical case_details registry")
+    else:
+        pass
     groups = defaultdict(list)
     archived = []
     for case, row in sorted(details.items(), key=lambda item: case_sort_key(item[0])):
@@ -95,20 +107,22 @@ def main():
     lines = ["# Benchmark 案例总索引", "",
         "本页、题目目录和 traces 使用同一套当前 `case_数字` 编号。来源和历史映射保存在 case_map.json。",
         "本页是说明与答案侧索引，不作为模型输入。编号描述实验来源，不保证某种方法一定获胜。", "",
-        f"当前 {len(active_cases)} 题；另有 {len(archived)} 题已归档。当前编号：{_case_ranges(active_cases)}。归档题不进入默认实验，也不计入当前题数。", "",
+        f"当前 {len(active_cases)} 题；另有 {len(archived)} 题已归档。当前编号：{case_ranges(active_cases)}。归档题不进入默认实验，也不计入当前题数。", "",
         "| 编号范围 | 数量 | 测什么 | 说明与题目 |", "|---|---:|---|---|"]
     for dataset, cases in groups.items():
         path = cases_dir(ROOT.parent, dataset).relative_to(ROOT).as_posix()
         guide = dataset_root(ROOT, dataset).relative_to(ROOT).as_posix()
         guide = "README.md" if dataset == "benchmark_fn_fp" else f"{guide}/README.md"
-        lines.append(f"| {_case_ranges(cases)} | {len(cases)} | "
+        lines.append(f"| {case_ranges(cases)} | {len(cases)} | "
                      f"{DATASET_LABELS.get(dataset, dataset)} | [说明]({guide}) · [题目]({path}/) |")
     if archived:
         lines += ["", "| 归档 | 编号范围 | 数量 | 保留内容 |", "|---|---|---:|---|"]
         for archive, cases in archived_case_groups(details).items():
             lines.append(f"| [{ARCHIVE_LABELS.get(archive, archive)}]({archive}/README.md) | "
-                         f"{_case_ranges(cases)} | {len(cases)} | "
+                         f"{case_ranges(cases)} | {len(cases)} | "
                          "题目、原始标签、构造记录与历史 traces；不计入当前题库 |")
+    else:
+        pass
     lines += [""] + curation_lines(details)
     lines += ["", f"新增当前题接在当前题库末尾编号；下一当前编号为 `case_{next_active:02}`。归档编号不表示当前题数。",
         "`real_kernel_challenges/` 保存真实源码衍生的专门构造挑战；标签针对固定实现与合同，结果单独统计。", "",
@@ -116,14 +130,18 @@ def main():
         "| 编号 | 状态 | 题库 / 来源机制 | 公开题目 | GLM traces |",
         "|---|---|---|---|---|"]
     for case, row in sorted(details.items(), key=lambda item: case_sort_key(item[0])):
-        public = _relative(row["public_dir"])
+        public = relative(row["public_dir"])
         if not (ROOT / public / "kernel.py").is_file():
             raise FileNotFoundError(f"Missing public kernel for {case}: {public}")
+        else:
+            pass
         mechanism = row.get("title") or row.get("mechanism") or row.get("source_name") or row.get("category")
-        source = f"{case_collection(row)} / {_cell(mechanism)}"
+        source = f"{case_collection(row)} / {cell(mechanism)}"
         state = "当前" if is_active_case(row) else "已归档"
         if is_active_case(row) and row.get("curation_status") in CURATION_LABELS:
             state += " · " + CURATION_LABELS[row["curation_status"]]
+        else:
+            pass
         archive = case_archive_root(row)
         trace_root = f"{archive}/traces_glm" if archive else "traces_glm"
         traces = f"[记录]({trace_root}/{case}/)" if (ROOT / trace_root / case).is_dir() else "无 GLM 记录"
@@ -150,3 +168,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+else:
+    pass

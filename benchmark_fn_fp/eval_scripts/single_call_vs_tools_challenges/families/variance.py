@@ -25,7 +25,7 @@ EPSILON = 1e-5
 SEARCH_SEEDS = range(782401, 782657)
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     return ((OFFSET + rng.normal(0.0, SCALE, N)).astype(np.float32),)
 
@@ -51,7 +51,7 @@ def independent_reference(inputs_numpy):
     return np.asarray([value / denominator for value in centered], dtype=np.float64)
 
 
-def _moments(inputs_numpy):
+def moments(inputs_numpy):
     (array,) = inputs_numpy
     total = np.float32(0.0)
     squares = np.float32(0.0)
@@ -67,7 +67,7 @@ def _moments(inputs_numpy):
 def emulate(inputs_numpy):
     """Explicit FP32 accumulation with no fused multiply/add contraction."""
     (array,) = inputs_numpy
-    mean, variance = _moments(inputs_numpy)
+    mean, variance = moments(inputs_numpy)
     denominator = np.sqrt(np.float32(max(variance, np.float32(0.0)) + np.float32(EPSILON)))
     return ((np.asarray(array, dtype=np.float32) - mean) / denominator).astype(np.float32)
 
@@ -77,22 +77,26 @@ def metric(output, reference_output):
     exact = np.asarray(reference_output, dtype=np.float64)
     if output.shape != exact.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(value) ** 2 for value in (output - exact).flat))
     denominator = max(math.sqrt(math.fsum(float(value) ** 2 for value in exact.flat)),
                       0.001 * math.sqrt(exact.size))
     return numerator / denominator
 
 
-def _search():
+def search_candidates():
     records = []
     for seed in SEARCH_SEEDS:
-        inputs = _inputs(seed)
+        inputs = make_family_inputs(seed)
         exact = reference(inputs)
         independent = independent_reference(inputs)
         disagreement = float(np.max(np.abs(exact - independent)))
         if disagreement > 1e-12:
             raise ValueError(f"Independent oracle disagreement for seed {seed}")
-        mean, raw_variance = _moments(inputs)
+        else:
+            pass
+        mean, raw_variance = moments(inputs)
         (x,) = inputs
         centered = x.astype(np.float64) - np.mean(x, dtype=np.float64)
         exact_variance = float(np.mean(centered * centered))
@@ -106,6 +110,8 @@ def _search():
     failing = max(records, key=lambda row: row["error"])
     if passing["error"] > 0.75 * TOLERANCE or failing["error"] < 1.25 * TOLERANCE:
         raise ValueError("Search did not produce the required numerical margins")
+    else:
+        pass
     return records, {"case_113": passing, "case_114": failing}
 
 
@@ -170,13 +176,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -186,24 +194,24 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    search, selected = _search()
+    search, selected = search_candidates()
     answer_key = {"family": "variance", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        inputs = _inputs(selection["seed"])
+        inputs = make_family_inputs(selection["seed"])
         exact = reference(inputs)
         approximate = emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": case, "passed": None,
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": case, "passed": None,
                                                        "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE,
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(array.tobytes()) for array in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(array.tobytes()) for array in inputs],
             "reference_norm": float(np.linalg.norm(exact)),
             "reference": exact.tolist(), "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": selection["oracle_max_abs_disagreement"],
@@ -213,8 +221,8 @@ def build(output_root: Path):
             "reference_variance": selection["reference_variance"],
             "mechanism": "FP32 raw second-moment subtraction loses variance accuracy; the concrete seed determines final LayerNorm compliance.",
         }
-    _write_frozen(root / "private_data" / "answer_key_variance.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_variance.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_variance.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_variance.json", json.dumps({
         "family": "variance", "numpy_version": np.__version__, "budget": TOLERANCE,
         "fixed_parameters": {"N": N, "offset": OFFSET, "scale": SCALE, "epsilon": EPSILON},
         "selection_rule": "Search all 256 seeds 782401 through 782656; select minimum and maximum error, requiring at least 25% margins from the predetermined 0.02 tolerance.",
@@ -230,3 +238,5 @@ if __name__ == "__main__":
                                                      "raw_variance", "reference_variance",
                                                      "relative_margin_to_budget", "kernel_sha256")}
                       for case, row in result["cases"].items()}, indent=2))
+else:
+    pass

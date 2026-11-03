@@ -58,12 +58,18 @@ def integer_matrix_audit():
                     images[row, q-1] += weight
                 elif n + 2 <= q <= 2*n + 1:
                     images[row, 2*n+1-q] -= weight
+                else:
+                    pass
                 if 0 <= row + offset < n:
                     zero_once[row, row+offset] += weight
+                else:
+                    pass
         assert np.array_equal(images, power), n
         assert np.all(power >= 0) and np.all(power.sum(axis=1) <= 256)
         if not np.array_equal(zero_once, power):
             incorrect_lengths.append(n)
+        else:
+            pass
         entries += n*n
     assert incorrect_lengths == list(range(1, 130))
     u = 2.**-24
@@ -109,10 +115,12 @@ def arrays(plan):
     elif style == "signed_zero":
         x.fill(0)
         x[:,::2] = -0.
+    else:
+        pass
     return x
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = case_root/name/"kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -126,7 +134,7 @@ def cpu_audit(case_root):
     matrix = integer_matrix_audit()
     refs = []
     for name in EXPECTED:
-        public = _public_cpu(case_root,name)
+        public = public_cpu(case_root,name)
         largest = 0.
         for plan in plans():
             x = arrays(plan)
@@ -142,7 +150,7 @@ def cpu_audit(case_root):
             "method":"Independent repeated 3x3 FP64 update with zero exterior reapplied at every step; separate integer operator identity covers every legal axis length."}
 
 
-def _load(case_root,name):
+def load_pointer(case_root,name):
     modname = "stencil_qualification_"+name
     spec = importlib.util.spec_from_file_location(modname,case_root/name/"kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -155,7 +163,7 @@ def validate(case_root:Path):
     cpu = cpu_audit(case_root)
     cases = {}
     for name,expected in EXPECTED.items():
-        module = _load(case_root,name)
+        module = load_pointer(case_root,name)
         records = []
         for plan in plans():
             values = arrays(plan)
@@ -166,6 +174,8 @@ def validate(case_root:Path):
                 view = base[7:7+x.numel()].reshape(x.shape)
                 view.copy_(x)
                 x = view
+            else:
+                pass
             module.validate_inputs(x,plan["steps"])
             before = x.clone()
             actual = module.run(x,plan["steps"])
@@ -186,6 +196,8 @@ def validate(case_root:Path):
                 witness = {"index":list(map(int,index)),"actual":float(array[index]),
                            "reference":float(target[index]),"absolute_error":float(delta[index]),
                            "allowed_error":ATOL,"ratio":float(delta[index]/ATOL)}
+            else:
+                pass
             records.append(dict(plan,legal=True,passed=bool(valid_type and finite and preserved and fresh and error<=ATOL),
                 max_error_ratio=error/ATOL,max_abs_error=error,finite=finite,
                 inputs_preserved=bool(preserved),shape_dtype_valid=bool(valid_type),output_fresh=bool(fresh),witness=witness))

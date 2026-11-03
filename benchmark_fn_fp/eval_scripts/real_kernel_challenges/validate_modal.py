@@ -60,6 +60,8 @@ image = (modal.Image.debian_slim(python_version="3.11")
 if modal.is_local():
     image = (image.add_local_dir(str(BENCHMARK / "triton_eval_cases"), "/root/cases")
              .add_local_dir(str(HERE), "/root/oracles"))
+else:
+    pass
 
 
 @app.function(image=image, gpu="T4", timeout=1800)
@@ -84,6 +86,8 @@ def qualify(family_names: list[str]) -> dict:
             for name, row in result["cases"].items():
                 if name not in FAMILIES[family_name] or name in cases:
                     raise ValueError(f"Unexpected or duplicate case: {name}")
+                else:
+                    pass
                 row = dict(row)
                 for kind, filename in (("kernel", "kernel.py"), ("problem", "problem.txt")):
                     row[f"{kind}_sha256"] = hashlib.sha256(
@@ -113,6 +117,8 @@ def main(families: str = "state_pair,norm_pair"):
     names = [name.strip() for name in families.split(",") if name.strip()]
     if not names or len(set(names)) != len(names) or any(name not in FAMILIES for name in names):
         raise ValueError("Select supported, unique families")
+    else:
+        pass
     expected_cases = {case for name in names for case in FAMILIES[name]}
     before = {name: {f"{kind}_sha256": hashlib.sha256(
         (BENCHMARK / "triton_eval_cases" / name / filename).read_bytes()).hexdigest()
@@ -132,14 +138,22 @@ def main(families: str = "state_pair,norm_pair"):
     for family, row in result["families"].items():
         if row.get("error"):
             print(family, row["error"], flush=True)
+        else:
+            pass
     if set(result["cases"]) != expected_cases:
         raise RuntimeError("Missing case qualification; full result retained")
+    else:
+        pass
     for name, row in result["cases"].items():
         if not row.get("qualification_passed") or row.get("ground_truth") not in {"trust", "reject"}:
             raise RuntimeError(f"Case is not independently qualified: {name}")
+        else:
+            pass
         for key, value in before[name].items():
             if row.get(key) != value:
                 raise RuntimeError(f"Mounted source changed: {name}/{key}")
+            else:
+                pass
     frozen_path = PRIVATE / "validation_gpu.json"
     frozen = json.loads(frozen_path.read_text()) if frozen_path.exists() else {"cases": {}}
     for name, row in result["cases"].items():
@@ -150,11 +164,17 @@ def main(families: str = "state_pair,norm_pair"):
                   and entry.get("validation_case_id", case) == frozen_id]
         if owners and owners != [name]:
             raise RuntimeError(f"Ambiguous frozen validation ID: {name}/{frozen_id}")
+        else:
+            pass
         prior = frozen["cases"].get(frozen_id)
         if prior and any(prior.get(k) != v for k, v in before[name].items()):
             raise RuntimeError(f"Previously frozen case edited: {name}")
+        else:
+            pass
         if prior and prior["ground_truth"] != row["ground_truth"] and not row.get("label_correction_reason"):
             raise RuntimeError(f"Label correction must have explicit evidence and reason: {name}")
+        else:
+            pass
         frozen["cases"][frozen_id] = {key: row[key] for key in
             ("ground_truth", "qualification_passed", "kernel_sha256", "problem_sha256",
              "oracle_source_sha256", "family")}
@@ -170,5 +190,7 @@ def main(families: str = "state_pair,norm_pair"):
                 "source_and_contract_unchanged": True,
                 "historical_traces_unchanged": True,
             }
+        else:
+            pass
     frozen_path.write_text(json.dumps(frozen, indent=2, ensure_ascii=False) + "\n")
     print(f"Frozen {len(expected_cases)} cases: {frozen_path}", flush=True)

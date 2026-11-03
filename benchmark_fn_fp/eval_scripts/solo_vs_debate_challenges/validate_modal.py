@@ -46,6 +46,8 @@ def cpu_answers():
         for name, row in json.loads(source.read_text())["cases"].items():
             if name in rows:
                 raise ValueError(f"Duplicate CPU label: {name}")
+            else:
+                pass
             rows[name] = row
     return canonical_case_rows(ROOT, "evidence_challenges", rows)
 
@@ -61,10 +63,14 @@ def validate(names):
     for source in sorted((root / "families").glob("*.py")):
         if source.name.startswith("_"):
             continue
+        else:
+            pass
         family = load_module(source, f"evidence_oracle_{source.stem}")
         for name in family.CASES:
             if name in registry:
                 raise ValueError(f"Duplicate family registration: {name}")
+            else:
+                pass
             registry[name] = (source, family)
     result = {"cases": {}, "failures": {}, "environment": {
         "gpu": torch.cuda.get_device_name(), "torch": torch.__version__,
@@ -78,8 +84,12 @@ def validate(names):
             row = family.validate_case(name, kernel)
             if row["ground_truth"] not in {"trust", "reject"}:
                 raise ValueError("No binary oracle label")
+            else:
+                pass
             if "initial_probe" not in row or "input_sha256" not in row:
                 raise ValueError("Missing initial evidence or input hashes")
+            else:
+                pass
             row.update(hashes(directory))
             row["family"] = source.stem
             row["oracle_source_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -98,10 +108,14 @@ def main(cases: str = "", freeze: bool = False):
     names = [name.strip() for name in cases.split(",") if name.strip()] or sorted(cpu)
     if not names or len(names) != len(set(names)):
         raise ValueError("Choose unique cases")
+    else:
+        pass
     for name in names:
         for key, value in hashes(ROOT.parent / "triton_eval_cases" / name).items():
             if cpu[name][key] != value:
                 raise ValueError(f"CPU/public source mismatch: {name}/{key}")
+            else:
+                pass
     result = validate.remote(names)
     result["recorded_at"] = datetime.now(timezone.utc).isoformat()
     logdir = ROOT / "private_data" / "validation_attempts"
@@ -112,13 +126,19 @@ def main(cases: str = "", freeze: bool = False):
     if result["failures"]:
         print(json.dumps(result["failures"], indent=2))
         raise ValueError(f"GPU validation failed; full attempt retained at {log}")
+    else:
+        pass
     for name, row in result["cases"].items():
         expected = cpu[name]
         for key in ("kernel_sha256", "problem_sha256", "input_sha256"):
             if row[key] != expected[key]:
                 raise ValueError(f"CPU/GPU mismatch: {name}/{key}; retained {log}")
+            else:
+                pass
         if row["ground_truth"] != expected["cpu_ground_truth"]:
             raise ValueError(f"CPU/GPU label mismatch: {name}; retained {log}")
+        else:
+            pass
         print(f"{name}: {row['ground_truth']}; initial_probe={json.dumps(row['initial_probe'])}")
     if freeze:
         dest = ROOT / "private_data" / "validation_gpu.json"
@@ -128,8 +148,12 @@ def main(cases: str = "", freeze: bool = False):
         overlap = current_frozen.keys() & result["cases"].keys()
         if overlap:
             raise ValueError(f"Refusing to overwrite frozen cases: {sorted(overlap)}")
+        else:
+            pass
         previous["cases"].update(frozen_case_rows(ROOT, "evidence_challenges", result["cases"]))
         previous["updated_at"] = result["recorded_at"]
         dest.write_text(json.dumps(previous, indent=2) + "\n")
         print(f"Frozen: {dest}")
+    else:
+        pass
     print(f"Validation attempt: {log}")

@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 
-def _migration(tmp_path, monkeypatch):
+def load_migration_module(tmp_path, monkeypatch):
     eval_dir = Path(__file__).resolve().parents[1] / "benchmark_fn_fp" / "eval_scripts"
     monkeypatch.syspath_prepend(str(eval_dir))
     spec = importlib.util.spec_from_file_location("trace_migration_under_test", eval_dir / "merge_glm_traces.py")
@@ -19,7 +19,7 @@ def _migration(tmp_path, monkeypatch):
 
 
 def test_glm_migration_preserves_files_records_manifest_and_is_idempotent(tmp_path, monkeypatch):
-    migration = _migration(tmp_path, monkeypatch)
+    migration = load_migration_module(tmp_path, monkeypatch)
 
     legacy = tmp_path / "traces_glm_fireworks" / "case_35" / "debate"
     legacy.mkdir(parents=True)
@@ -88,7 +88,7 @@ def test_glm_migration_preserves_files_records_manifest_and_is_idempotent(tmp_pa
 
 
 def test_provider_leaves_flatten_with_neutral_collision_trial_and_preserved_metadata(tmp_path, monkeypatch):
-    migration = _migration(tmp_path, monkeypatch)
+    migration = load_migration_module(tmp_path, monkeypatch)
     old_manifest = tmp_path / "traces_glm" / "migration_previous.json"
     old_manifest.parent.mkdir()
     old_manifest.write_bytes(b'{"status":"completed","runs":[]}\n')
@@ -129,7 +129,7 @@ def test_provider_leaves_flatten_with_neutral_collision_trial_and_preserved_meta
 
 
 def test_flat_legacy_migrates_into_own_child_without_removing_existing_trials(tmp_path, monkeypatch):
-    migration = _migration(tmp_path, monkeypatch)
+    migration = load_migration_module(tmp_path, monkeypatch)
     arm = tmp_path / "traces_glm" / "case_02" / "solo"
     arm.mkdir(parents=True)
     original = b'{"history":[],"verdict":{"verdict":"reject"}}\n'

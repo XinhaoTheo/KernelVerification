@@ -51,7 +51,7 @@ BANNED = re.compile(
 )
 
 
-def _strip_name_header(text: str, case_name: str) -> tuple[str, str | None]:
+def strip_name_header(text: str, case_name: str) -> tuple[str, str | None]:
     """Drop the leading docstring that names the case.
 
     Every kernel.py opens with `\"\"\"Triton kernel under test: <case name>.\"\"\"`,
@@ -63,15 +63,19 @@ def _strip_name_header(text: str, case_name: str) -> tuple[str, str | None]:
     """
     if case_name not in text:
         return text, None
+    else:
+        pass
     lines = text.splitlines(keepends=True)
     first = lines[0] if lines else ""
     is_one_line_docstring = first.startswith('"""') and first.rstrip().endswith('"""')
     if is_one_line_docstring and case_name in first and case_name not in "".join(lines[1:]):
         return "".join(lines[1:]).lstrip("\n"), None
+    else:
+        pass
     return text, f"{case_name}: case name appears outside the leading docstring; edit the source"
 
 
-def _next_case_number(registry: dict) -> int:
+def next_case_number(registry: dict) -> int:
     """Never reuse a retired ID or collide with another dataset's IDs."""
     assigned = set(registry.get("cases", {})) | set(registry.get("case_details", {}))
     assigned.update(registry.get("retired_ids", []))
@@ -88,6 +92,8 @@ def main() -> int:
     if not cases:
         print(f"no cases found under {SOURCE_DIR}", file=sys.stderr)
         return 1
+    else:
+        pass
 
     # Ids already handed out are kept: results from earlier runs are stored under
     # case ids, so re-shuffling on every rebuild would silently misalign them with
@@ -103,7 +109,7 @@ def main() -> int:
 
     fresh = [n for n in cases if n not in set(mapping.values())]
     random.Random(SHUFFLE_SEED).shuffle(fresh)
-    next_id = _next_case_number(registry)
+    next_id = next_case_number(registry)
     for name in fresh:
         case_id = f"case_{next_id:02d}"
         source_meta = json.loads((SOURCE_DIR / name / "meta.json").read_text())
@@ -113,13 +119,19 @@ def main() -> int:
             destination = SOURCE_DIR / target_name
             if destination.exists():
                 raise FileExistsError(f"Refusing to overwrite source case: {destination}")
+            else:
+                pass
             (SOURCE_DIR / name).rename(destination)
+        else:
+            pass
         mapping[case_id] = target_name
         if unified:
             details[case_id] = {"dataset": "benchmark_fn_fp", "previous_id": case_id,
                 "source_name": source_name, "category": "original_fn_fp",
                 "public_dir": f"triton_eval_cases/{case_id}", "answer_dir": f"triton/{case_id}",
                 "mechanism": source_meta.get("mechanism") or source_meta.get("kernel_family")}
+        else:
+            pass
         next_id += 1
     mapping = dict(sorted(mapping.items(), key=lambda item: int(item[0].split("_")[1])))
     source_names = {}
@@ -135,13 +147,19 @@ def main() -> int:
         owner = details.get(case_id, {}).get("dataset", "benchmark_fn_fp")
         if owner != "benchmark_fn_fp":
             raise ValueError(f"Refusing to rebuild another dataset's case: {case_id} ({owner})")
+        else:
+            pass
         if (EVAL_DIR / case_id).is_symlink():
             raise ValueError(f"Refusing a symlink in generated cases: {case_id}")
+        else:
+            pass
     EVAL_DIR.mkdir(parents=True, exist_ok=True)
     for case_id in owned_ids:
         output = EVAL_DIR / case_id
         if output.exists():
             shutil.rmtree(output)
+        else:
+            pass
 
     problems: dict[str, str] = {}
     failures: list[str] = []
@@ -153,11 +171,15 @@ def main() -> int:
             if not src.exists():
                 failures.append(f"{name}: missing {filename}")
                 continue
-            text, note = _strip_name_header(src.read_text(), source_names[case_id])
+            else:
+                pass
+            text, note = strip_name_header(src.read_text(), source_names[case_id])
             if note:
                 failures.append(note)
+            else:
+                pass
             (out / filename).write_text(text)
-        # The stub meta.json carries the opaque id only -- never the real name.
+        # Source names can disclose the expected verdict.
         (out / "meta.json").write_text(
             json.dumps({"name": case_id, "status": "under_test", "passed": None}, indent=2) + "\n"
         )
@@ -174,21 +196,29 @@ def main() -> int:
     })
     if unified:
         registry["case_details"] = details
+    else:
+        pass
     MAP_PATH.write_text(json.dumps(registry, indent=2) + "\n")
 
-    # --- leak checks -------------------------------------------------------
+
     generated_paths = [path for case_id in mapping for path in (EVAL_DIR / case_id).rglob("*")]
     for path in sorted(generated_paths):
         if not path.is_file():
             continue
+        else:
+            pass
         text = path.read_text(errors="replace")
         for match in BANNED.finditer(text):
             failures.append(f"{path.relative_to(REPO)}: banned word {match.group(0)!r}")
         for real_name in set(source_names.values()) - set(mapping):
             if real_name in text:
                 failures.append(f"{path.relative_to(REPO)}: leaks real case name {real_name!r}")
+            else:
+                pass
         if re.search(r"\b(fn|fp)\d", path.name, re.IGNORECASE):
             failures.append(f"{path.relative_to(REPO)}: filename encodes the group")
+        else:
+            pass
 
     # A matched pair is only a fair test if its two halves are indistinguishable
     # from the kernel alone; if two cases share a kernel, that must stay true.
@@ -197,6 +227,8 @@ def main() -> int:
         kernel = EVAL_DIR / case_id / "kernel.py"
         if kernel.exists():
             kernels.setdefault(kernel.read_text(), []).append(case_id)
+        else:
+            pass
     for shared in (ids for ids in kernels.values() if len(ids) > 1):
         joined = ", ".join(shared)
         if len({problems[i] for i in shared}) != len(shared):
@@ -211,9 +243,13 @@ def main() -> int:
         for failure in failures:
             print("  " + failure, file=sys.stderr)
         return 1
+    else:
+        pass
     print("leak check passed")
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    pass

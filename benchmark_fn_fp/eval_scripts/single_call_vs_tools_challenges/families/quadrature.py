@@ -21,7 +21,7 @@ SEARCH_SEEDS = tuple(range(711000, 711256))
 DECIMAL_PI = Decimal("3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679")
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     amplitudes = rng.normal(0.0, 0.1, (ROWS, TERMS)).astype(np.float32)
     frequencies = rng.uniform(0.5, 220.0, (ROWS, TERMS)).astype(np.float32)
@@ -35,19 +35,25 @@ def reference(inputs_numpy):
     return 1.0 + np.sum(integrals, axis=1)
 
 
-def _decimal_cos(value):
+def decimal_cos(value):
     period = 2 * DECIMAL_PI
     value %= period
     if value > DECIMAL_PI:
         value -= period
+    else:
+        pass
     if value < -DECIMAL_PI:
         value += period
+    else:
+        pass
     total = term = Decimal(1)
     for k in range(1, 160):
         term *= -(value * value) / Decimal((2 * k - 1) * (2 * k))
         updated = total + term
         if updated == total:
             return total
+        else:
+            pass
         total = updated
     raise ArithmeticError("Decimal cosine did not converge")
 
@@ -62,7 +68,7 @@ def independent_reference(inputs_numpy):
             for k in range(TERMS):
                 a, w, p = [Decimal.from_float(float(x[row, k]))
                            for x in (amplitudes, frequencies, phases)]
-                total += a * (_decimal_cos(p) - _decimal_cos(p + w)) / w
+                total += a * (decimal_cos(p) - decimal_cos(p + w)) / w
             values.append(float(total))
     return np.asarray(values, dtype=np.float64)
 
@@ -83,16 +89,20 @@ def metric(output, reference_output):
     output, exact = np.asarray(output, dtype=np.float64), np.asarray(reference_output, dtype=np.float64)
     if output.shape != exact.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat))
     denominator = max(math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 1e-12)
     return numerator / denominator
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, independent = reference(inputs), independent_reference(inputs)
     if not np.allclose(exact, independent, rtol=1e-10, atol=1e-12):
         raise ValueError(f"Independent references disagree for seed {seed}")
+    else:
+        pass
     return {"seed": seed, "error": metric(emulate(inputs), exact),
             "reference_norm": float(np.linalg.norm(exact)),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent)))}
@@ -161,13 +171,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -177,28 +189,28 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    calibration = [_candidate(seed) for seed in CALIBRATION_SEEDS]
-    search = [_candidate(seed) for seed in SEARCH_SEEDS]
+    calibration = [candidate(seed) for seed in CALIBRATION_SEEDS]
+    search = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_123": min(search, key=lambda row: row["error"]),
                 "case_124": max(search, key=lambda row: row["error"])}
     assert selected["case_123"]["error"] <= 0.75 * TOLERANCE
     assert selected["case_124"]["error"] >= 1.25 * TOLERANCE
     answer_key = {"family": "quadrature", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        inputs = _inputs(selection["seed"])
+        inputs = make_family_inputs(selection["seed"])
         exact, independent, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE, "seed": selection["seed"],
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(x.tobytes()) for x in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(x.tobytes()) for x in inputs],
             "reference": exact.tolist(), "independent_reference": independent.tolist(),
             "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent))),
@@ -207,8 +219,8 @@ def build(output_root: Path):
             "mechanism": "Data-dependent quadrature aliasing of oscillatory integrands on a fixed midpoint grid.",
             "floating_point_contract": "Actual supplied FP32 coefficients define continuous functions; FP32 midpoint arithmetic with fusion disabled.",
         }
-    _write_frozen(root / "private_data" / "answer_key_quadrature.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_quadrature.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_quadrature.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_quadrature.json", json.dumps({
         "family": "quadrature", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.035 fixed in the initial builder before both calibration and formal sweep, and before any LLM calls.",
         "selection_rule": "Min/max relative error among seeds 711000 through 711255; require >=25% margins.",
@@ -224,3 +236,5 @@ if __name__ == "__main__":
     print(json.dumps({case: {key: row[key] for key in (
         "cpu_ground_truth", "error", "budget", "seed", "oracle_max_abs_disagreement")}
         for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

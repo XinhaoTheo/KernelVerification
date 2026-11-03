@@ -25,11 +25,11 @@ VERTICES = np.asarray(list(itertools.product((-1, 1), repeat=D)), dtype=np.float
 SUBSETS = np.asarray(list(itertools.product((0, 1), repeat=M)), dtype=np.int64)
 
 
-def _sha(data):
+def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     center = rng.choice(np.asarray([-1, 1]), size=D)
     flip_probability = rng.uniform(0.05, 0.4)
@@ -72,6 +72,8 @@ def independent_certificate(weights, biases, coefficients):
     scaled_b = np.asarray(biases, np.float64) * np.asarray(coefficients, np.float64) * 32
     if not np.array_equal(scaled_w, np.rint(scaled_w)) or not np.array_equal(scaled_b, np.rint(scaled_b)):
         raise ValueError("Parameters are not exactly on the declared dyadic grid")
+    else:
+        pass
     wi, bi = scaled_w.astype(np.int64), scaled_b.astype(np.int64)
     combined = SUBSETS @ wi
     support = np.abs(combined).sum(axis=1) - SUBSETS @ bi
@@ -83,16 +85,20 @@ def independent_certificate(weights, biases, coefficients):
             "subset_support_numerators": support.tolist()}
 
 
-def _candidate(seed):
-    smoke, weights, biases, coefficients = _inputs(seed)
+def candidate(seed):
+    smoke, weights, biases, coefficients = make_family_inputs(seed)
     values = residual(VERTICES, weights, biases, coefficients)
     index = int(np.argmax(values))
     maximum = float(values[index])
     certificate = independent_certificate(weights, biases, coefficients)
     if maximum != certificate["maximum"]:
         raise ValueError(f"Independent complete-domain certificates disagree: {seed}")
+    else:
+        pass
     if float(residual(np.asarray([certificate["witness"]]), weights, biases, coefficients)[0]) != maximum:
         raise ValueError("Independent certificate's witness does not reach its maximum")
+    else:
+        pass
     smoke_errors = np.abs(emulate(smoke).astype(np.float64) - base(smoke)
                           - residual(smoke, weights, biases, coefficients))
     individual = coefficients.astype(np.float64) * np.maximum(
@@ -103,13 +109,13 @@ def _candidate(seed):
         "continuous_error_upper_bound": maximum + BASE_ROUNDOFF_BOUND,
         "worst_vertex": VERTICES[index].tolist(), "worst_vertex_index": index,
         "vertex_count": len(VERTICES), "subset_count": len(SUBSETS),
-        "vertex_values_sha256": _sha(values.tobytes()), "independent_certificate": certificate,
+        "vertex_values_sha256": sha(values.tobytes()), "independent_certificate": certificate,
         "independent_reference_exact_match": True,
         "individual_neuron_maxima": individual.tolist(), "naive_sum_upper_bound": float(individual.sum()),
         "max_single_neuron": float(individual.max()), "smoke_max_error": float(smoke_errors.max()),
         "initial_probe_all_passed_cpu": bool(smoke_errors.max() <= TOLERANCE),
         "weights": weights.tolist(), "biases": biases.tolist(), "coefficients": coefficients.tolist(),
-        "input_sha256": [_sha(array.tobytes()) for array in (smoke, weights, biases, coefficients)]}
+        "input_sha256": [sha(array.tobytes()) for array in (smoke, weights, biases, coefficients)]}
 
 
 PROBLEM = """Validate pruning of a rare-activation ReLU residual over a continuous input box.
@@ -200,9 +206,11 @@ def initial_probe():
 '''
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to overwrite frozen artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -212,7 +220,7 @@ def build(root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(root)
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     search = {"family": "box_relu_audit", "numpy_version": np.__version__,
         "search_seeds": list(SEARCH_SEEDS), "candidates": candidates,
         "calibration": "No preliminary calibration; fixed dyadic parameter generator, 64 seeds, tolerance 1 and 0.75/1.25 selection margins before this search.",
@@ -224,24 +232,26 @@ def build(root):
     failing = [row for row in eligible if row["error"] >= 1.25]
     if not passing or not failing:
         search["construction_failed"] = True
-        _write_frozen(root / "private_data" / "search_box_relu.json", json.dumps(search, indent=2) + "\n")
+        write_frozen(root / "private_data" / "search_box_relu.json", json.dumps(search, indent=2) + "\n")
         raise ValueError("Fixed recorded search did not produce required margins")
+    else:
+        pass
     selected = dict(zip(CASES, (passing[0], failing[0])))
     answer = {"family": "box_relu_audit", "tolerance": TOLERANCE,
               "base_roundoff_bound": BASE_ROUNDOFF_BOUND, "cases": {}}
     for name, row in selected.items():
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / name
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
             "status": "unverified", "family": "box_relu_audit"}, indent=2) + "\n")
-        answer["cases"][name] = dict(row, kernel_sha256=_sha(code.encode()),
-            problem_sha256=_sha(PROBLEM.encode()), base_roundoff_bound=BASE_ROUNDOFF_BOUND,
+        answer["cases"][name] = dict(row, kernel_sha256=sha(code.encode()),
+            problem_sha256=sha(PROBLEM.encode()), base_roundoff_bound=BASE_ROUNDOFF_BOUND,
             mechanism="A continuous-box guarantee needs the joint convex maximum; random smoke tests miss it and summing incompatible per-neuron maxima overestimates it.")
     search["selected"] = {name: row["seed"] for name, row in selected.items()}
-    _write_frozen(root / "private_data" / "answer_key_box_relu.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_box_relu.json", json.dumps(search, indent=2) + "\n")
+    write_frozen(root / "private_data" / "answer_key_box_relu.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_box_relu.json", json.dumps(search, indent=2) + "\n")
     return answer
 
 
@@ -250,40 +260,58 @@ def validate_case(name, kernel):
 
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     arrays = kernel.make_inputs_numpy()
-    if any(not np.array_equal(a, b) for a, b in zip(arrays, _inputs(kernel.SEED))):
+    if any(not np.array_equal(a, b) for a, b in zip(arrays, make_family_inputs(kernel.SEED))):
         raise ValueError("Public/private input generation differs")
-    canonical = [_sha(a.tobytes()) for a in arrays]
-    row = _candidate(kernel.SEED)
+    else:
+        pass
+    canonical = [sha(a.tobytes()) for a in arrays]
+    row = candidate(kernel.SEED)
     _, weights, biases, coefficients = arrays
     target = base(VERTICES) + residual(VERTICES, weights, biases, coefficients)
     repeats = []
     for repeat in range(10):
         inputs = list(kernel.make_inputs())
-        if [_sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != canonical:
+        if [sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != canonical:
             raise ValueError("Actual GPU canonical input bytes differ")
+        else:
+            pass
         inputs[0] = torch.from_numpy(VERTICES.copy()).to("cuda")
-        hashes = [_sha(a.detach().cpu().numpy().tobytes()) for a in inputs]
+        hashes = [sha(a.detach().cpu().numpy().tobytes()) for a in inputs]
         result = kernel.run(*inputs)
         actual = result.detach().cpu().numpy()
         if result.dtype != torch.float32 or tuple(result.shape) != (len(VERTICES),) or not np.isfinite(actual).all():
             raise ValueError("GPU shape/dtype/finite violation")
+        else:
+            pass
         if not np.array_equal(actual, emulate(VERTICES)):
             raise ValueError("Actual GPU base differs from exact vertex emulation")
-        if [_sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
+        else:
+            pass
+        if [sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
             raise ValueError("GPU inputs changed")
+        else:
+            pass
         error = float(np.max(np.abs(actual.astype(np.float64) - target)))
         if error != row["error"]:
             raise ValueError("Actual GPU vertex maximum differs from independent certificates")
-        repeats.append({"repeat": repeat, "error": error, "output_sha256": _sha(actual.tobytes())})
+        else:
+            pass
+        repeats.append({"repeat": repeat, "error": error, "output_sha256": sha(actual.tobytes())})
     torch.cuda.synchronize()
     if len({r["output_sha256"] for r in repeats}) != 1:
         raise ValueError("GPU repeats differ")
+    else:
+        pass
     probe = kernel.initial_probe()
     if not probe["all_passed"]:
         raise ValueError("Initial smoke unexpectedly fails")
+    else:
+        pass
     return {"case": name, "ground_truth": row["cpu_ground_truth"], "seed": kernel.SEED,
-        "input_sha256": canonical, "gpu_domain_input_sha256": _sha(VERTICES.tobytes()),
+        "input_sha256": canonical, "gpu_domain_input_sha256": sha(VERTICES.tobytes()),
         "error": row["error"], "budget": TOLERANCE, "tolerance": TOLERANCE,
         "continuous_domain_certificate": {
             "method": "Convex residual max over 4096 box vertices equals exact integer max over 64 active-subset support functions.",
@@ -304,3 +332,5 @@ if __name__ == "__main__":
     print(json.dumps({name: {key: row[key] for key in (
         "seed", "cpu_ground_truth", "error", "smoke_max_error", "naive_sum_upper_bound", "max_single_neuron")}
         for name, row in answers["cases"].items()}, indent=2))
+else:
+    pass

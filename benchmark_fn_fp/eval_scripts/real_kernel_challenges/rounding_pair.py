@@ -30,7 +30,7 @@ def dependency_hashes():
     return {**core.dependency_hashes(), Path(__file__).name: hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
-def _nearest_even_integer(numerator, denominator):
+def nearest_even_integer(numerator, denominator):
     q, r = divmod(int(numerator), int(denominator))
     return q + int(2 * r > denominator or (2 * r == denominator and q % 2 == 1))
 
@@ -41,21 +41,27 @@ def round_positive_ratio_to_half(numerator, denominator):
     assert 0 <= numerator <= denominator and denominator > 0
     if numerator == 0:
         return 0
+    else:
+        pass
     if numerator * (1 << 14) < denominator:
         # All binary16 subnormals have the same quantum 2^-24. A rounded
         # significand of 1024 naturally becomes the smallest normal.
-        return _nearest_even_integer(numerator << 24, denominator)
+        return nearest_even_integer(numerator << 24, denominator)
+    else:
+        pass
     exponent = numerator.bit_length() - denominator.bit_length()
     if (numerator << max(-exponent, 0)) < (denominator << max(exponent, 0)):
         exponent -= 1
+    else:
+        pass
     assert -14 <= exponent <= 0
-    significand = _nearest_even_integer(numerator << (10 - exponent), denominator)
+    significand = nearest_even_integer(numerator << (10 - exponent), denominator)
     # Carry at significand=2048 increments the encoded exponent directly.
     return ((exponent + 15) << 10) + significand - 1024
 
 
 @lru_cache(maxsize=1)
-def _rounder_audit():
+def rounder_audit():
     """Independent exact-dyadic round trips and every midpoint from zero to one."""
     values = np.arange(0x3C01, dtype=np.uint16).view(np.float16)
     dyadics = [Fraction.from_float(float(x)) for x in values]
@@ -121,7 +127,7 @@ def reference_table():
         "tail_upper_bound": str(tail_upper),
         "rounding_mode": "binary16 round-to-nearest, ties-to-even",
         "rounding_interval_certified_encodings": int(core.finite_bit_patterns().size),
-        "integer_rounder_audit": _rounder_audit(),
+        "integer_rounder_audit": rounder_audit(),
         "expected_fp16_table_sha256": hashlib.sha256(expected[core.finite_bit_patterns()].astype('<u2').tobytes()).hexdigest(),
         "oracle_dependency_hashes": dependency_hashes(),
     })
@@ -195,8 +201,7 @@ def cpu_audit(case_root):
         result = compare(actual, values.view(np.uint16), table)
         assert result['numeric_passed'], result
         checks.append({"case": name, **result, "public_reference_dtype": str(actual.dtype)})
-    # Exercise CPython's direct float64-to-binary16 packing on every exact
-    # representable value and every adjacent midpoint in sigmoid's [0,1] range.
+    # Exact values and adjacent midpoints independently check both encoding and tie-breaking.
     values01 = np.arange(0x3C01, dtype=np.uint16).view(np.float16).astype(np.float64)
     midpoints = (values01[:-1] + values01[1:]) / 2
     packed_values = np.frombuffer(b"".join(struct.pack("<e", float(v)) for v in values01), dtype='<u2')
@@ -221,7 +226,7 @@ def validate(case_root):
     table = reference_table()
     cases = {}
     for name, label in EXPECTED.items():
-        module = core._load(case_root, name, 'sigmoid_rounding')
+        module = core.load_pointer(case_root, name, 'sigmoid_rounding')
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan['offset'])

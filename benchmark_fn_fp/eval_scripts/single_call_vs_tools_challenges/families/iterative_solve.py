@@ -29,7 +29,7 @@ EIGENVALUES = (0.03125, 0.0625, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75,
                0.875, 1.0, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75)
 
 
-def _matrix():
+def make_matrix():
     orthogonal = np.array([[1.0]], dtype=np.float64)
     while len(orthogonal) < DIMENSION:
         orthogonal = np.block([[orthogonal, orthogonal], [orthogonal, -orthogonal]])
@@ -41,12 +41,12 @@ def _matrix():
                   * orthogonal.T[None, :, :], axis=1).astype(np.float32)
 
 
-def _make_inputs(seed):
+def make_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     rhs = rng.normal(0.0, 1.0, DIMENSION).astype(np.float32)
     norm = np.sqrt(np.sum(rhs.astype(np.float64) ** 2, dtype=np.float64))
     rhs = (rhs.astype(np.float64) / norm).astype(np.float32)
-    return _matrix(), rhs
+    return make_matrix(), rhs
 
 
 def reference(inputs_numpy):
@@ -70,6 +70,8 @@ def independent_reference(inputs_numpy):
             pivot = rows[column][column]
             if not pivot:
                 raise ValueError("Singular reference matrix")
+            else:
+                pass
             for index in range(column + 1, n):
                 factor = rows[index][column] / pivot
                 rows[index][column] = Decimal(0)
@@ -83,7 +85,7 @@ def independent_reference(inputs_numpy):
         return np.asarray([float(value) for value in solution], dtype=np.float64)
 
 
-def _emulate(inputs_numpy, order="halves"):
+def emulate_kernel(inputs_numpy, order="halves"):
     matrix, rhs = (np.asarray(array, dtype=np.float32) for array in inputs_numpy)
     state = np.zeros(len(rhs), dtype=np.float32)
     for _ in range(STEPS):
@@ -109,7 +111,7 @@ def _emulate(inputs_numpy, order="halves"):
 
 def emulate(inputs_numpy):
     """FP32 Richardson with step size 1, starting at zero, for exactly 64 steps."""
-    return _emulate(inputs_numpy)
+    return emulate_kernel(inputs_numpy)
 
 
 def metric(output, reference_output):
@@ -117,6 +119,8 @@ def metric(output, reference_output):
     reference_output = np.asarray(reference_output, dtype=np.float64)
     if output.shape != reference_output.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(value) ** 2
                                    for value in (output - reference_output).flat))
     denominator = max(math.sqrt(math.fsum(float(value) ** 2
@@ -125,12 +129,12 @@ def metric(output, reference_output):
     return numerator / denominator
 
 
-def _search():
+def search_candidates():
     candidates = []
     for seed in SEARCH_SEEDS:
-        inputs = _make_inputs(seed)
+        inputs = make_inputs(seed)
         exact = reference(inputs)
-        errors = {order: metric(_emulate(inputs, order), exact)
+        errors = {order: metric(emulate_kernel(inputs, order), exact)
                   for order in ("halves", "adjacent", "serial")}
         candidates.append({"seed": seed, "error_by_reduction": errors,
                            "reference_norm": float(np.linalg.norm(exact)),
@@ -144,7 +148,7 @@ def _search():
     return candidates, {"case_115": passing, "case_116": failing}
 
 
-def _diagnostics(inputs, exact, approximate):
+def diagnostics(inputs, exact, approximate):
     matrix, rhs = inputs
     # fsum residual is independent of the LAPACK solve and NumPy matvec.
     residual = [math.fsum(float(matrix[i, j]) * float(exact[j])
@@ -234,7 +238,7 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(content):
+def sha(content):
     return hashlib.sha256(content).hexdigest()
 
 
@@ -243,11 +247,11 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    search, selected = _search()
+    search, selected = search_candidates()
     answer_key = {"family": "iterative_solve", "budget": TOLERANCE, "cases": {}}
     artifacts = {}
     for case, selection in selected.items():
-        inputs = _make_inputs(selection["seed"])
+        inputs = make_inputs(selection["seed"])
         exact, scalar, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         assert np.allclose(exact, scalar, rtol=1e-11, atol=1e-12)
         error = metric(approximate, exact)
@@ -261,8 +265,8 @@ def build(output_root: Path):
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE,
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(array.tobytes()) for array in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(array.tobytes()) for array in inputs],
             "seed": selection["seed"], "reference": exact.tolist(),
             "emulated_output": approximate.tolist(), "reference_norm": selection["reference_norm"],
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - scalar))),
@@ -270,7 +274,7 @@ def build(output_root: Path):
             "relative_margin_to_budget": abs(error - TOLERANCE) / TOLERANCE,
             "error_by_reduction": selection["error_by_reduction"],
             "mechanism": "Finite-iteration solve error depends on the specific RHS projection onto slow eigenmodes.",
-            "diagnostics": _diagnostics(inputs, exact, approximate),
+            "diagnostics": diagnostics(inputs, exact, approximate),
         }
     artifacts[root / "private_data" / "answer_key_iterative_solve.json"] = json.dumps(answer_key, indent=2) + "\n"
     artifacts[root / "private_data" / "search_log_iterative_solve.json"] = json.dumps({
@@ -284,10 +288,14 @@ def build(output_root: Path):
     for path, content in artifacts.items():
         if path.exists() and path.read_text() != content:
             raise FileExistsError(f"Refusing to change frozen artifact: {path}")
+        else:
+            pass
     for path, content in artifacts.items():
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
+        else:
+            pass
     return answer_key
 
 
@@ -296,3 +304,5 @@ if __name__ == "__main__":
     print(json.dumps({case: {key: row[key] for key in
                            ("cpu_ground_truth", "error", "budget", "seed", "kernel_sha256")}
                       for case, row in result["cases"].items()}, indent=2))
+else:
+    pass

@@ -68,11 +68,13 @@ class ToolRegistry:
     ) -> None:
         if name in self._tools:
             raise ToolRegistryError(f"tool already registered: {name}")
+        else:
+            pass
         self._tools[name] = ToolSpec(
             name=name,
             description=description,
             input_schema=input_schema,
-            allowed_roles=frozenset(_role_value(role) for role in allowed_roles),
+            allowed_roles=frozenset(role_name(role) for role in allowed_roles),
             handler=handler,
         )
 
@@ -84,7 +86,7 @@ class ToolRegistry:
         context: ToolContext,
     ) -> dict[str, JsonValue]:
         clean_args = args or {}
-        event_id = self._next_tool_event_id(context)
+        event_id = self.next_tool_event_id(context)
         previous_event_id = context.current_tool_event_id
         context.current_tool_event_id = event_id
         context.current_turn_tool_counts[name] = context.current_turn_tool_counts.get(name, 0) + 1
@@ -92,12 +94,14 @@ class ToolRegistry:
         try:
             if name not in self._tools:
                 raise ToolRegistryError(f"unknown tool: {name}")
+            else:
+                pass
             spec = self._tools[name]
-            self._authorize(spec, context)
-            self._validate_args(name, clean_args)
+            self.authorize(spec, context)
+            self.validate_args(name, clean_args)
             output = spec.handler(context, clean_args)
         except Exception as exc:
-            output = _error_output(event_id, exc)
+            output = error_output(event_id, exc)
             context.state.tool_events.append(
                 ToolEvent(id=event_id, tool=name, args=clean_args, status=ToolStatus.ERROR, output=output)
             )
@@ -119,7 +123,9 @@ class ToolRegistry:
     def list_tools(self, *, role: Role | str | None = None) -> list[dict[str, JsonValue]]:
         if role is None:
             return [spec.public_dict() for spec in self._tools.values()]
-        role_value = _role_value(role)
+        else:
+            pass
+        role_value = role_name(role)
         return [
             spec.public_dict()
             for spec in self._tools.values()
@@ -129,34 +135,48 @@ class ToolRegistry:
     def get(self, name: str) -> ToolSpec:
         if name not in self._tools:
             raise ToolRegistryError(f"unknown tool: {name}")
+        else:
+            pass
         return self._tools[name]
 
-    def _validate_args(self, name: str, args: dict[str, JsonValue]) -> None:
+    def validate_args(self, name: str, args: dict[str, JsonValue]) -> None:
         schema = self._tools[name].input_schema
         required = schema.get("required", [])
         if not isinstance(required, list):
             raise ToolRegistryError(f"tool {name} has invalid schema: required must be a list")
+        else:
+            pass
         for key in required:
             if key not in args:
                 raise ToolRegistryError(f"tool {name} missing required arg: {key}")
+            else:
+                pass
 
         if schema.get("additionalProperties") is False:
             properties = schema.get("properties", {})
             if not isinstance(properties, dict):
                 raise ToolRegistryError(f"tool {name} has invalid schema: properties must be an object")
+            else:
+                pass
             extra = sorted(set(args) - set(properties))
             if extra:
                 raise ToolRegistryError(f"tool {name} got unexpected args: {', '.join(extra)}")
+            else:
+                pass
+        else:
+            pass
 
     @staticmethod
-    def _authorize(spec: ToolSpec, context: ToolContext) -> None:
+    def authorize(spec: ToolSpec, context: ToolContext) -> None:
         role = context.current_role
         if role is None or role not in spec.allowed_roles:
             actual_role = role or "unknown"
             raise ToolRegistryError(f"{actual_role} is not allowed to call {spec.name}")
+        else:
+            pass
 
     @staticmethod
-    def _next_tool_event_id(context: ToolContext) -> str:
+    def next_tool_event_id(context: ToolContext) -> str:
         return f"t{len(context.state.tool_events) + 1}"
 
 
@@ -337,11 +357,11 @@ def build_core_registry() -> ToolRegistry:
     return registry
 
 
-def _role_value(role: Role | str) -> str:
+def role_name(role: Role | str) -> str:
     return role.value if isinstance(role, Role) else str(role)
 
 
-def _error_output(event_id: str, exc: Exception) -> dict[str, JsonValue]:
+def error_output(event_id: str, exc: Exception) -> dict[str, JsonValue]:
     return {
         "ok": False,
         "event_id": event_id,

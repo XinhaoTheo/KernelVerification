@@ -68,17 +68,21 @@ def run_case(name: str, kernel_code: str, test_code: str) -> dict:
         return result
 
 
-def _iter_case_dirs(names: list[str] | None):
+def iter_case_dirs(names: list[str] | None):
     if names:
         for n in names:
             d = CASES_DIR / n
             if not d.is_dir():
                 raise SystemExit(f"no such case dir: {d}")
+            else:
+                pass
             yield d
     else:
         for d in sorted(CASES_DIR.iterdir()):
             if d.is_dir() and (d / "kernel.py").exists() and (d / "test.py").exists():
                 yield d
+            else:
+                pass
 
 
 @app.local_entrypoint()
@@ -87,8 +91,10 @@ def main(cases: str = "", all: bool = False):
     if not names and not all:
         print("pass --cases a,b,c or --all", file=sys.stderr)
         raise SystemExit(1)
+    else:
+        pass
 
-    dirs = list(_iter_case_dirs(names))
+    dirs = list(iter_case_dirs(names))
     jobs = []
     for d in dirs:
         kernel_code = (d / "kernel.py").read_text()
@@ -104,9 +110,15 @@ def main(cases: str = "", all: bool = False):
         print(f"\n=== {r['name']}: {status} ===")
         if r["stdout"].strip():
             print(r["stdout"].strip())
+        else:
+            pass
         if r["error"]:
             print(r["error"])
+        else:
+            pass
         if r["ok"] and r["returned"]:
             n_ok += 1
+        else:
+            pass
 
     print(f"\n{n_ok}/{len(results)} cases demonstrated their claimed FN/FP behavior on real GPU hardware.")

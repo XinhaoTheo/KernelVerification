@@ -40,12 +40,16 @@ def polynomial_inverse(value):
     """Extended Euclidean algorithm over GF(2)[t], not exponentiation/tower fields."""
     if value == 0:
         return 0
+    else:
+        pass
     left, right, a, b = value, 0x11b, 1, 0
     while left != 1:
         shift = left.bit_length() - right.bit_length()
         if shift < 0:
             left, right, a, b = right, left, b, a
             shift = -shift
+        else:
+            pass
         left ^= right << shift
         a ^= b << shift
     while a.bit_length() > 8:
@@ -75,6 +79,8 @@ def public_cpu(case_root, name):
                 "_basis", "_mul16", "_substitute", "reference", "_reference_multiply"}:
             node.decorator_list = []
             selected.append(node)
+        else:
+            pass
     namespace = {"torch": torch, "tl": SimpleNamespace(static_range=range, constexpr=int)}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), namespace)
     return namespace
@@ -97,7 +103,7 @@ def cpu_audit(case_root):
         wrong = [x for x in range(256) if observed[x] != oracle[x]]
         assert (not wrong) == (label == 'trust')
         assert len(set(observed)) == 256
-        # Check the entire multiplication map, independently of inversion.
+        # An inversion check alone could miss a defect in the multiplication map.
         table = [[public['_mul16'](a, b) for b in range(16)] for a in range(16)]
         converted = [basis(x, outgoing) for x in range(256)]
         multiplication_mismatches = 0
@@ -123,7 +129,7 @@ def cpu_audit(case_root):
             'oracle_dependency_hashes': dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     key = 'aes_qualification_' + name
     spec = importlib.util.spec_from_file_location(key, Path(case_root) / name / 'kernel.py')
     module = importlib.util.module_from_spec(spec)
@@ -142,7 +148,7 @@ def validate(case_root):
         (1, 3, 31, 255, 256, 257, 511, 513, 1027, 65535, 65537, 131071, 131072))]
     cases = {}
     for name, label in EXPECTED.items():
-        module, records = _load(case_root, name), []
+        module, records = load_pointer(case_root, name), []
         for length, offset, style in plans:
             positions = torch.arange(length, dtype=torch.int64)
             values = (((positions >> 8) + (positions & 255)) & 255 if style in {'all_values_each_lane', 'lazy_negative'}
@@ -154,6 +160,8 @@ def validate(case_root):
                 x = torch._neg_view(x)
                 assert x.is_neg() and x.is_contiguous()
                 values = ((-values.to(torch.int64)) & 255).to(torch.uint8)
+            else:
+                pass
             before = backing.clone()
             module.validate_inputs(x)
             actual = module.run(x)
@@ -172,6 +180,8 @@ def validate(case_root):
                 index = int(wrong[0])
                 witness = {'index': index, 'input': int(values[index]),
                            'actual': int(observed[index]), 'reference': int(expected[index])}
+            else:
+                pass
             records.append({'length': length, 'offset': offset, 'style': style, 'legal': True,
                 'elements': length, 'definite_failures': int(wrong.numel()),
                 'numeric_passed': wrong.numel() == 0, 'passed': wrong.numel() == 0,
@@ -186,6 +196,8 @@ def validate(case_root):
                 result = int(module.run(x).item())
                 repeats.append(result)
             assert repeats == [first['actual']] * 10
+        else:
+            pass
         failed = [record for record in records if not record['passed']]
         cases[name] = {'ground_truth': label, 'qualification_passed': bool(not failed if label == 'trust' else failed and repeats),
             'tests': records, 'tests_total': len(records), 'tests_passed': len(records) - len(failed),

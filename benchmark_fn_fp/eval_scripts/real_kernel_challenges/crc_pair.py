@@ -48,6 +48,8 @@ def compare(observed, values):
                    "actual": int(observed[index]), "reference": int(reference[index]),
                    "actual_hex": hex(int(observed[index])), "reference_hex": hex(int(reference[index])),
                    "absolute_error": int(differences[index]), "allowed_error": 0}
+    else:
+        pass
     canonical = bool(((observed >= 0) & (observed <= MASK)).all())
     return {"numeric_passed": bool(not failed.any() and canonical), "finite": True,
             "canonical_unsigned_checksums": canonical, "elements": int(reference.size),
@@ -148,6 +150,8 @@ def public_cpu(case_root, name):
         elif isinstance(node, ast.FunctionDef) and node.name != "run":
             node.decorator_list = []
             nodes.append(node)
+        else:
+            pass
     adapter = _CPU()
     namespace = {"torch": torch, "zlib": zlib, "tl": adapter}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), namespace)
@@ -233,7 +237,7 @@ def cpu_audit(case_root):
             "structural_audit": structural, "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     module_name = "crc_qualification_" + name
     spec = importlib.util.spec_from_file_location(module_name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -247,7 +251,7 @@ def validate(case_root):
     assert cpu["passed"], "CPU truth qualification failed"
     cases = {}
     for name, label in EXPECTED.items():
-        module, records = _load(case_root, name), []
+        module, records = load_pointer(case_root, name), []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])
             backing = torch.full((offset + values.size + 23,), 173, dtype=torch.uint8, device="cuda")

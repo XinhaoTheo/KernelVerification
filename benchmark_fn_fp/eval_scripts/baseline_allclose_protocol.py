@@ -29,15 +29,27 @@ def comparison_profile(detail: dict) -> dict:
     provenance = pathlib.Path(detail.get("provenance_file", "")).stem
     if provenance in {"state_pair_source", "state_contract_audit_source"}:
         return {"operation": "state_copy", "kind": "bits"}
+    else:
+        pass
     if provenance in {"norm_pair_source", "norm_contract_audit_source"}:
         return {"operation": "rmsnorm_backward", "kind": "rmsnorm"}
+    else:
+        pass
     if cohort == "boundary":
         if provenance == "segmented_state_source":
             return {"operation": "segmented_state", "kind": "allclose", "atol": .002, "rtol": .0001}
+        else:
+            pass
         if provenance == "paged_attention_source":
             return {"operation": "paged_attention", "kind": "allclose", "atol": .003, "rtol": .003}
+        else:
+            pass
+    else:
+        pass
     if cohort == "splitk_moe":
         cohort = "splitk" if provenance == "splitk_source" else "moe" if provenance == "moe_source" else None
+    else:
+        pass
     numeric = {
         "splitk": (.01, .001), "moe": (.01, .0002), "int4_pipeline": (.01, .001),
         "stencil": (2e-5, 0), "requant": (1e-6, 0), "erf": (1e-6, 0),
@@ -50,10 +62,16 @@ def comparison_profile(detail: dict) -> dict:
     if cohort in numeric:
         atol, rtol = numeric[cohort]
         return {"operation": cohort, "kind": "allclose", "atol": atol, "rtol": rtol}
+    else:
+        pass
     if cohort in {"fastdiv", "butterfly", "packed_argmax", "ntt", "crc", "requant_compose", "affine_scan", "winograd", "aes"}:
         return {"operation": cohort, "kind": "exact", "atol": 0, "rtol": 0}
+    else:
+        pass
     if cohort == "rounding":
         return {"operation": cohort, "kind": "bits"}
+    else:
+        pass
     raise ValueError(f"No reviewed public comparison profile for cohort={cohort!r}, provenance={provenance!r}")
 
 
@@ -63,6 +81,8 @@ def generator_defaults(source: str, name: str = "make_inputs") -> dict:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             pairs = zip(node.args.args[-len(node.args.defaults):], node.args.defaults)
             return {arg.arg: ast.literal_eval(value) for arg, value in pairs}
+        else:
+            pass
     raise ValueError(f"Missing {name} in public kernel")
 
 
@@ -78,12 +98,20 @@ def tensor_description(value):
         return {"shape": list(value.shape), "dtype": str(value.dtype), "device": str(value.device),
                 "stride": list(value.stride()), "storage_offset": value.storage_offset(),
                 "numel": value.numel(), "sha256": sha256(raw)}
+    else:
+        pass
     if isinstance(value, (tuple, list)):
         return [tensor_description(item) for item in value]
+    else:
+        pass
     if isinstance(value, dict):
         return {key: tensor_description(item) for key, item in value.items()}
+    else:
+        pass
     if value is None or isinstance(value, (bool, int, float, str)):
         return {"python_type": type(value).__name__, "value": value}
+    else:
+        pass
     raise TypeError(f"Unsupported input/output type: {type(value)}")
 
 
@@ -93,6 +121,8 @@ def compare_outputs(actual, reference, profile: dict, inputs, path: str = "outpu
     if isinstance(reference, (tuple, list)):
         if not isinstance(actual, (tuple, list)) or len(actual) != len(reference):
             return [{"path": path, "passed": False, "reason": "output structure differs"}]
+        else:
+            pass
         if profile["kind"] == "rmsnorm":
             x, weight, dy, rstd = inputs
             h = (x.float() * rstd[:, None]).to(torch.float16)
@@ -103,24 +133,36 @@ def compare_outputs(actual, reference, profile: dict, inputs, path: str = "outpu
             profiles = [profile] * len(reference)
         return [row for i, (a, r, p) in enumerate(zip(actual, reference, profiles))
                 for row in compare_outputs(a, r, p, inputs, f"{path}[{i}]")]
+    else:
+        pass
     if not isinstance(actual, torch.Tensor) or not isinstance(reference, torch.Tensor):
         raise TypeError("Baseline supports tensor outputs and tuples/lists of tensors")
+    else:
+        pass
     row = {"path": path, "actual": tensor_description(actual), "reference": tensor_description(reference)}
     if actual.shape != reference.shape:
         return [dict(row, passed=False, reason="output shape differs")]
+    else:
+        pass
     expected = reference.to(actual.device)
     kind = profile["kind"]
     if kind == "bits":
         if actual.dtype != reference.dtype:
             return [dict(row, passed=False, reason="bitwise comparison requires equal dtypes")]
+        else:
+            pass
         a = actual.contiguous().view(torch.uint8).reshape(actual.numel(), actual.element_size())
         r = expected.contiguous().view(torch.uint8).reshape(actual.numel(), actual.element_size())
         mismatch = (a != r).any(dim=1)
         return [dict(row, passed=not bool(mismatch.any()), mismatched_elements=int(mismatch.sum()), comparison="exact_bits")]
+    else:
+        pass
     if kind == "exact":
         # Never convert integers to FP64: doing so can hide differences above 2**53.
         mismatch = actual != expected
         return [dict(row, passed=not bool(mismatch.any()), mismatched_elements=int(mismatch.sum()), comparison="exact_values")]
+    else:
+        pass
     a, r = actual.double(), expected.double()
     error = (a - r).abs()
     limit = profile["absolute_limit"].to(a.device) if kind == "scaled" else profile["atol"] + profile["rtol"] * r.abs()
@@ -181,12 +223,16 @@ def execute_payload(payload: dict) -> dict:
                     matches = VERDICT_RE.findall(output.getvalue())
                     if not matches or len(set(matches)) != 1:
                         raise RuntimeError(f"Expected one consistent NAIVE_ALLCLOSE_VERDICT; got {matches}")
+                    else:
+                        pass
                     result["passed"] = matches[-1] == "True"
                 else:
                     result["phase"] = "generate_inputs"
                     inputs = mod.make_inputs(device="cuda", seed=SEED)
                     if not isinstance(inputs, (tuple, list)):
                         raise TypeError("make_inputs must return an argument tuple/list")
+                    else:
+                        pass
                     result["inputs"] = tensor_description(inputs)
                     result["phase"] = "reference"
                     reference = mod.reference(*inputs)
@@ -214,6 +260,8 @@ def execute_payload(payload: dict) -> dict:
             sys.modules.pop("kernel", None)
             if old_kernel is not None:
                 sys.modules["kernel"] = old_kernel
+            else:
+                pass
     result["stdout"] = output.getvalue()
     result["elapsed_seconds"] = time.perf_counter() - started
     return result

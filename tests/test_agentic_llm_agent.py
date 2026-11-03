@@ -20,11 +20,13 @@ class FakeLLMClient:
         self.calls.append({"system": system, "user": user, "tools": tools, "max_tokens": max_tokens})
         if not self.responses:
             raise AssertionError("FakeLLMClient has no responses left")
+        else:
+            pass
         return self.responses.pop(0)
 
 
 def test_describer_agent_uses_json_protocol_without_recording_claim(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -47,7 +49,7 @@ def test_describer_agent_uses_json_protocol_without_recording_claim(tmp_path) ->
 
 
 def test_skeptic_agent_uses_json_protocol_and_records_claim(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -80,7 +82,7 @@ def test_skeptic_agent_uses_json_protocol_and_records_claim(tmp_path) -> None:
 
 
 def test_experimenter_agent_updates_evidence_and_status(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -142,7 +144,7 @@ def test_experimenter_agent_updates_evidence_and_status(tmp_path) -> None:
 
 
 def test_judge_agent_records_verdict(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -197,7 +199,7 @@ def test_judge_agent_records_verdict(tmp_path) -> None:
 
 
 def test_agentic_cli_single_skeptic_uses_fake_client(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -238,7 +240,7 @@ def test_agentic_cli_single_skeptic_uses_fake_client(tmp_path, monkeypatch, caps
 
 
 def test_agentic_cli_persists_partial_run_on_workflow_failure(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
 
     class FailingAgent:
         role = Role.SKEPTIC
@@ -247,7 +249,7 @@ def test_agentic_cli_persists_partial_run_on_workflow_failure(tmp_path, monkeypa
             _ = state, tools
             raise RuntimeError("simulated agent failure")
 
-    monkeypatch.setattr("verifier.agentic_run._build_agents", lambda *args, **kwargs: [FailingAgent()])
+    monkeypatch.setattr('verifier.agentic_run.build_agents', lambda *args, **kwargs: [FailingAgent()])
 
     exit_code = agentic_main(
         [
@@ -273,7 +275,7 @@ def test_agentic_cli_persists_partial_run_on_workflow_failure(tmp_path, monkeypa
 
 
 def test_agentic_cli_runs_describer_then_skeptic_with_fake_client(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps(
@@ -324,7 +326,7 @@ def test_agentic_cli_runs_describer_then_skeptic_with_fake_client(tmp_path, monk
 
 
 def test_agentic_cli_runs_describer_skeptic_experimenter_with_fake_client(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "The kernel appears to add one to x.", "tool_calls": []}),
@@ -399,7 +401,7 @@ def test_agentic_cli_runs_describer_skeptic_experimenter_with_fake_client(tmp_pa
 
 
 def test_agentic_cli_runs_full_agent_chain_with_judge(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "The kernel appears to add one to x.", "tool_calls": []}),
@@ -506,7 +508,7 @@ def test_agentic_cli_runs_full_agent_chain_with_judge(tmp_path, monkeypatch, cap
 
 
 def test_agentic_cli_workflow_runs_claim_coverage_loop_before_judge(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Describe implementation.", "tool_calls": []}),
@@ -638,7 +640,7 @@ def test_agentic_cli_workflow_runs_claim_coverage_loop_before_judge(tmp_path, mo
 
 
 def test_agentic_cli_workflow_allows_probe_result_to_be_consumed_next_turn(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Describe implementation.", "tool_calls": []}),
@@ -770,7 +772,7 @@ def test_agentic_cli_workflow_allows_probe_result_to_be_consumed_next_turn(tmp_p
 
 
 def test_agentic_cli_respects_min_debate_rounds_before_judge(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Round 1 describe.", "tool_calls": []}),
@@ -875,7 +877,7 @@ def test_agentic_cli_respects_min_debate_rounds_before_judge(tmp_path, monkeypat
 
 
 def test_agentic_cli_judge_can_request_another_debate_round(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Round 1 describe.", "tool_calls": []}),
@@ -1036,7 +1038,7 @@ def test_agentic_cli_judge_can_request_another_debate_round(tmp_path, monkeypatc
     assert len(run_data["claims"][0]["evidence"]) == 2
 
 def test_agentic_cli_replays_existing_run_and_continues_with_judge(tmp_path, monkeypatch) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     run_dir = tmp_path / "run"
     first_fake = FakeLLMClient(
         json.dumps(
@@ -1097,7 +1099,7 @@ def test_agentic_cli_replays_existing_run_and_continues_with_judge(tmp_path, mon
 
 
 def test_agentic_cli_skips_judge_when_open_claim_lacks_evidence(tmp_path, monkeypatch, capsys) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         json.dumps(
             {
@@ -1144,7 +1146,7 @@ def test_agentic_cli_skips_judge_when_open_claim_lacks_evidence(tmp_path, monkey
 
 
 def test_core_agents_load_adversarial_precision_skill(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fakes = [
         FakeLLMClient(json.dumps({"message": "describe", "tool_calls": []})),
         FakeLLMClient(json.dumps({"message": "skeptic", "tool_calls": []})),
@@ -1160,6 +1162,8 @@ def test_core_agents_load_adversarial_precision_skill(tmp_path) -> None:
         if builder is not build_describer_agent:
             assert "Metric Selection" in fake.calls[0]["system"]
             assert "Scope Policy" in fake.calls[0]["system"]
+        else:
+            pass
 
 
 def test_default_model_prefers_agentic_model(monkeypatch) -> None:
@@ -1175,7 +1179,7 @@ def test_default_model_uses_openai_provider_default(monkeypatch) -> None:
     assert default_model() == "gpt-5"
 
 
-def _write_artifact(dataset_root: Path) -> None:
+def write_artifact(dataset_root: Path) -> None:
     entry_dir = dataset_root / "toy"
     entry_dir.mkdir(parents=True)
     (entry_dir / "meta.json").write_text(
@@ -1196,7 +1200,7 @@ def test_agentic_cli_final_round_forces_verdict_and_discloses_unresolved_claims(
     with no verdict at all, which is useless to a caller. Now the leftover claim
     is disclosed to the Judge and a verdict is recorded anyway.
     """
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Describe the kernel.", "tool_calls": []}),
@@ -1214,9 +1218,9 @@ def test_agentic_cli_final_round_forces_verdict_and_discloses_unresolved_claims(
                     ],
                 }
             ),
-            # Experimenter turn that resolves nothing, stalling coverage.
+
             json.dumps({"message": "No probe this turn.", "tool_calls": []}),
-            # Skeptic review slot: still not satisfied, so it does not sign off.
+
             json.dumps({"message": "Still uneasy about c1.", "tool_calls": []}),
             json.dumps(
                 {
@@ -1259,8 +1263,7 @@ def test_agentic_cli_final_round_forces_verdict_and_discloses_unresolved_claims(
     run_data = json.loads((tmp_path / "run" / "run.json").read_text())
     assert run_data["verdict"]["verdict"] == "needs_more_evidence"
 
-    # The unsettled claim is handed over, marked inconclusive rather than
-    # silently dropped, and flagged as unresolved for the Judge.
+    # The Judge needs unresolved claims to assess the limits of the evidence.
     assert [claim["status"] for claim in run_data["claims"]] == ["inconclusive"]
     closing_evidence = run_data["claims"][0]["evidence"][-1]
     assert closing_evidence["data"]["unresolved_at_budget_exhaustion"] is True
@@ -1284,10 +1287,10 @@ def test_agentic_cli_solo_forces_verdict_when_rounds_run_out(tmp_path, monkeypat
     its first round investigating and would happily spend the second the same
     way, but the forced last round makes it decide instead.
     """
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
-            # Round 1: open a claim and leave it open, exactly as the real run did.
+
             json.dumps(
                 {
                     "message": "Open a line of inquiry.",
@@ -1302,7 +1305,7 @@ def test_agentic_cli_solo_forces_verdict_when_rounds_run_out(tmp_path, monkeypat
                     ],
                 }
             ),
-            # Round 2 is the last: the close-out lands first, so this turn decides.
+
             json.dumps(
                 {
                     "message": "Budget is spent; decide on what is established.",
@@ -1363,18 +1366,18 @@ def test_agentic_cli_does_not_flag_final_review_on_an_empty_ledger(
     have handed the Judge a verdict backed by nothing. Here the Skeptic's first
     turn only reads, and it must get a normal second turn, not a review request.
     """
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     fake = FakeLLMClient(
         [
             json.dumps({"message": "Describe the kernel.", "tool_calls": []}),
-            # Reads, records nothing -- the turn that used to skip the round.
+            # A read-only turn must not skip the remaining review round.
             json.dumps(
                 {
                     "message": "Let me read the artifact before recording claims.",
                     "tool_calls": [{"tool": "read_claim_ledger", "args": {}}],
                 }
             ),
-            # Must arrive in hypothesis mode, not as a final review.
+
             json.dumps(
                 {
                     "message": "Now record the claim.",
@@ -1430,6 +1433,6 @@ def test_agentic_cli_does_not_flag_final_review_on_an_empty_ledger(
     # this is a final review, because there was nothing yet to review.
     second_skeptic_prompt = fake.calls[2]["user"]
     assert "skeptic_final_review" not in second_skeptic_prompt
-    # And the claim it raised there is on the ledger, so the round did real work.
+
     run_data = json.loads((tmp_path / "run" / "run.json").read_text())
     assert [claim["id"] for claim in run_data["claims"]] == ["c1"]

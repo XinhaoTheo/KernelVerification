@@ -10,7 +10,7 @@ from verifier.agentic.tools.registry import ToolContext, build_core_registry
 
 
 def test_load_run_state_round_trip(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
     orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     orchestrator.apply_agent_response(
@@ -167,7 +167,7 @@ def test_retrieve_experiment_history_reads_persisted_probe_events(tmp_path) -> N
     assert history["events"][1]["output"]["json_result"] == {"claim_probe": True}
 
 
-def _write_artifact(dataset_root) -> None:
+def write_artifact(dataset_root) -> None:
     entry_dir = dataset_root / "toy"
     entry_dir.mkdir(parents=True)
     (entry_dir / "meta.json").write_text(
@@ -231,26 +231,26 @@ def test_every_modal_runner_sets_max_tokens() -> None:
         )
 
 
-def _eval_models():
+def eval_models():
     """Import benchmark_fn_fp/eval_scripts/models.py without importing modal."""
     import importlib.util
     import sys
     from pathlib import Path
 
     path = Path(__file__).resolve().parent.parent / "benchmark_fn_fp" / "eval_scripts" / "models.py"
-    spec = importlib.util.spec_from_file_location("_eval_models", path)
+    spec = importlib.util.spec_from_file_location('eval_models', path)
     module = importlib.util.module_from_spec(spec)
     # Registered before exec: @dataclass looks its class's module up in
     # sys.modules while building __init__, and fails on a module that is not
     # there yet.
-    sys.modules["_eval_models"] = module
+    sys.modules['eval_models'] = module
     spec.loader.exec_module(module)
     return module
 
 
 def test_glm_profiles_share_one_tree_and_opus_stays_separate() -> None:
     """GLM API providers share a family tree; exclusive trials prevent overwrite."""
-    models = _eval_models()
+    models = eval_models()
     dirs = [p.traces_dir for p in models.PROFILES.values()]
     assert models.PROFILES["z-ai/glm-5.3-flash"].traces_dir == "traces_glm"
     assert models.PROFILES["accounts/fireworks/models/glm-5p3"].traces_dir == "traces_glm"
@@ -267,7 +267,7 @@ def test_every_default_model_has_a_profile() -> None:
     and reports its cost as unknown, which is exactly the class of mismatch this
     table exists to prevent.
     """
-    models = _eval_models()
+    models = eval_models()
     for provider, model in models.DEFAULT_MODEL_FOR_PROVIDER.items():
         assert model in models.PROFILES, f"{provider} defaults to unprofiled {model}"
         assert models.PROFILES[model].provider == provider
@@ -279,7 +279,7 @@ def test_unknown_model_is_unpriced_rather_than_free() -> None:
     Reporting an unmeasured run at $0.00 understates a bill instead of admitting
     it is not known, which is worse than refusing to price it.
     """
-    models = _eval_models()
+    models = eval_models()
     profile = models.profile_for("some/model-nobody-has-profiled")
     assert profile.known is False
     assert profile.price_in == 0.0 and profile.price_out == 0.0

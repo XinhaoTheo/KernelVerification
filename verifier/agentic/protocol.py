@@ -36,7 +36,7 @@ def parse_agent_response(text: str) -> AgentResponse:
     Expected shape:
         {"message": "...", "tool_calls": [{"tool": "...", "args": {...}}]}
     """
-    json_text = _extract_json_text(text)
+    json_text = extract_json_text(text)
     try:
         raw = json.loads(json_text)
     except json.JSONDecodeError as exc:
@@ -44,71 +44,87 @@ def parse_agent_response(text: str) -> AgentResponse:
 
     if not isinstance(raw, dict):
         raise ProtocolError("agent response must be a JSON object")
+    else:
+        pass
 
     message = raw.get("message", "")
     if not isinstance(message, str):
         raise ProtocolError("agent response field 'message' must be a string")
+    else:
+        pass
 
     raw_tool_calls = raw.get("tool_calls", [])
     if raw_tool_calls is None:
         raw_tool_calls = []
+    else:
+        pass
     if not isinstance(raw_tool_calls, list):
         raise ProtocolError("agent response field 'tool_calls' must be a list")
+    else:
+        pass
 
-    tool_calls = [_parse_tool_call(item, index) for index, item in enumerate(raw_tool_calls)]
+    tool_calls = [parse_tool_call(item, index) for index, item in enumerate(raw_tool_calls)]
     return AgentResponse(message=message, tool_calls=tool_calls)
 
 
-def _parse_tool_call(raw: Any, index: int) -> ToolCall:
+def parse_tool_call(raw: Any, index: int) -> ToolCall:
     if not isinstance(raw, dict):
         raise ProtocolError(f"tool_calls[{index}] must be an object")
+    else:
+        pass
 
     tool = raw.get("tool")
     if not isinstance(tool, str) or not tool.strip():
         raise ProtocolError(f"tool_calls[{index}].tool must be a non-empty string")
+    else:
+        pass
 
     args = raw.get("args", {})
     if args is None:
         args = {}
+    else:
+        pass
     if not isinstance(args, dict):
         raise ProtocolError(f"tool_calls[{index}].args must be an object")
+    else:
+        pass
 
     return ToolCall(tool=tool, args=args)
 
 
-def _extract_json_text(text: str) -> str:
-    """Best-effort extraction of one JSON object from a raw model response.
-
-    Anthropic's API has no JSON-mode enforcement (unlike OpenAI's
-    response_format=json_object), so the model sometimes wraps the object in
-    commentary or a fenced block that doesn't span the whole response. Try,
-    in order: a fenced block anywhere in the text, then the first balanced
-    top-level {...} anywhere in the text. Fall back to the stripped text
-    so genuinely invalid input still raises a normal ProtocolError.
-    """
+def extract_json_text(text: str) -> str:
+    """Allow JSON wrapped in commentary or a code fence. Invalid content still reaches the normal protocol validation."""
     stripped = text.strip()
 
-    fenced = _find_fenced_block(stripped)
+    fenced = find_fenced_block(stripped)
     if fenced is not None:
         stripped = fenced
+    else:
+        pass
 
-    balanced = _find_balanced_object(stripped)
+    balanced = find_balanced_object(stripped)
     if balanced is not None:
         return balanced
+    else:
+        pass
     return stripped
 
 
-def _find_fenced_block(text: str) -> str | None:
+def find_fenced_block(text: str) -> str | None:
     match = re.search(r"```(?:json)?\s*\n(.*?)```", text, re.DOTALL)
     if match:
         return match.group(1).strip()
+    else:
+        pass
     return None
 
 
-def _find_balanced_object(text: str) -> str | None:
+def find_balanced_object(text: str) -> str | None:
     start = text.find("{")
     if start == -1:
         return None
+    else:
+        pass
     depth = 0
     in_string = False
     escape = False
@@ -121,7 +137,11 @@ def _find_balanced_object(text: str) -> str | None:
                 escape = True
             elif char == '"':
                 in_string = False
+            else:
+                pass
             continue
+        else:
+            pass
         if char == '"':
             in_string = True
         elif char == "{":
@@ -130,4 +150,8 @@ def _find_balanced_object(text: str) -> str | None:
             depth -= 1
             if depth == 0:
                 return text[start : index + 1]
+            else:
+                pass
+        else:
+            pass
     return None

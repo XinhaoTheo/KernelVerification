@@ -30,7 +30,7 @@ def fixture(root):
 def plan(root):
     manifest = root / cleanup.MANIFEST
     manifest.parent.mkdir(parents=True)
-    cleanup._write_json(manifest, cleanup.build_plan(root))
+    cleanup.write_json(manifest, cleanup.build_plan(root))
     return manifest
 
 
@@ -67,17 +67,19 @@ def test_changed_glm_copy_stops_before_any_opus_move_or_deletion(tmp_path):
 def test_interruption_after_rename_can_resume_without_duplicate_archives(tmp_path, monkeypatch):
     _, _, canonical = fixture(tmp_path)
     manifest = plan(tmp_path)
-    original_write = cleanup._write_json
+    original_write = cleanup.write_json
 
     def interrupted(path, value):
         if path.name == "trace_meta.json":
             raise OSError("simulated metadata write failure")
+        else:
+            pass
         original_write(path, value)
 
-    monkeypatch.setattr(cleanup, "_write_json", interrupted)
+    monkeypatch.setattr(cleanup, 'write_json', interrupted)
     with pytest.raises(OSError, match="simulated"):
         cleanup.apply_plan(tmp_path, manifest)
-    monkeypatch.setattr(cleanup, "_write_json", original_write)
+    monkeypatch.setattr(cleanup, 'write_json', original_write)
     assert cleanup.apply_plan(tmp_path, manifest)["status"] == "completed"
     assert (canonical / "raw_response.json").exists()
 

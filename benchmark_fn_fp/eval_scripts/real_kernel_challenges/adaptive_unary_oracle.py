@@ -57,7 +57,7 @@ def build_reference_table(bounds, mp_target, operation, extra_metadata=None):
     with gmpy2.context(precision=53, round=gmpy2.RoundUp):
         for bit in bits:
             upper[bit] = float(gmpy2.mpfr(bounds[int(bit)][1], 53))
-    # Reconvert binary64 endpoints exactly to check the outward conversion.
+    # Endpoint conversion must preserve the enclosure before it can certify a tolerance.
     with gmpy2.context(precision=ORACLE_BITS, round=gmpy2.RoundToNearest):
         for bit in bits:
             low, high = bounds[int(bit)]
@@ -110,6 +110,8 @@ def compare(observed, bits, table, atol):
                    "reference_lower": float(lo[index]), "reference_upper": float(hi[index]),
                    "absolute_error_lower_bound": float(best[index]),
                    "absolute_error_upper_bound": float(worst[index]), "allowed_error": atol}
+    else:
+        pass
     maximum = float(np.max(worst))
     return {"numeric_passed": bool(finite.all() and not failing.any() and not uncertain.any()),
             "finite": bool(finite.all()), "elements": int(y.size),
@@ -171,6 +173,8 @@ def arrays(plan):
             bits = bits[::-1].copy()
         elif style.endswith("shuffle"):
             rng.shuffle(bits)
+        else:
+            pass
     elif style == "boundary_bits":
         positive = [0, 1, 2, 0x03FF, 0x0400, 0x0401, 0x2FFF, 0x3000, 0x3001,
                     0x37FF, 0x3800, 0x3801, 0x3BFF, 0x3C00, 0x3C01,
@@ -211,7 +215,7 @@ def cpu_audit(case_root, expected, table, atol, reference_budget):
             "scope": "Full finite-FP16 scalar reference audit, distinct from GPU arithmetic and tensor-property qualification."}
 
 
-def _load(case_root, name, operation):
+def load_pointer(case_root, name, operation):
     modname = operation + "_qualification_" + name
     spec = importlib.util.spec_from_file_location(modname, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -224,7 +228,7 @@ def validate(case_root, expected, table, operation, atol, reference_budget, seed
     cpu = cpu_audit(case_root, expected, table, atol, reference_budget)
     cases = {}
     for name, label in expected.items():
-        module = _load(case_root, name, operation)
+        module = load_pointer(case_root, name, operation)
         records = []
         for plan in plans(seed):
             values, offset = arrays(plan), int(plan["offset"])

@@ -27,6 +27,8 @@ def run_one(name, *, dataset, trial, max_tokens, timeout_s=1800, reasoning_effor
     dataset = case_dataset(REPO, dataset, name, require_active=True)
     if reasoning_effort not in {"default", "low", "medium", "high"}:
         raise ValueError("Unsupported reasoning effort")
+    else:
+        pass
     from openai import OpenAI
     rates = pricing_snapshot(MODEL)
     profile = profile_for_trace(MODEL, {"pricing_snapshot": rates})
@@ -41,6 +43,8 @@ def run_one(name, *, dataset, trial, max_tokens, timeout_s=1800, reasoning_effor
         "response_format":{"type":"json_object"}}
     if reasoning_effort != "default":
         request["reasoning_effort"] = reasoning_effort
+    else:
+        pass
     runtime = runtime_fingerprint()
     provenance = {"verifier_sha256": runtime["verifier_sha256"],
                   "runner_sha256": file_sha256(__file__),
@@ -68,6 +72,8 @@ def run_one(name, *, dataset, trial, max_tokens, timeout_s=1800, reasoning_effor
             answer=json.loads(raw)
             if not isinstance(answer,dict) or answer.get("verdict") not in VERDICT_SCHEMA["properties"]["verdict"]["enum"]:
                 raise ValueError("Invalid verdict")
+            else:
+                pass
         except ValueError:
             answer={"verdict":"no_verdict","reason":"Missing or invalid final JSON verdict"}
         usage=response.usage
@@ -90,6 +96,8 @@ def run_one(name, *, dataset, trial, max_tokens, timeout_s=1800, reasoning_effor
         return meta
     except Exception as exc:
         if call is not None:call.finish(exc)
+        else:
+            pass
         write_trace(name,"single_call",traces_dir=profile.traces_dir,trial=trial,
                     files={"runner_error.txt":f"{type(exc).__name__}: see llm_calls/*/error.json for sanitized details\n"},
                     metadata={"status":"error"})
@@ -112,11 +120,21 @@ def main(argv=None):
     ensure_active_dataset(args.dataset)
     load_dotenv(REPO/'.env')
     if not os.getenv('FIREWORKS_API_KEY'):raise RuntimeError('FIREWORKS_API_KEY is not set')
+    else:
+        pass
     if args.max_tokens<1 or args.concurrency<1 or args.timeout<1:parser.error('Budgets and timeout must be positive')
+    else:
+        pass
     names=[n.strip() for n in args.cases.split(',') if n.strip()]
     if not names and args.all:names=case_names(REPO,args.dataset)
+    else:
+        pass
     if not names:parser.error('pass --cases or --all')
+    else:
+        pass
     if len(names)!=len(set(names)):parser.error('duplicate cases')
+    else:
+        pass
     trial=args.trial or next_trial_id(names, ['single_call'], traces_dir=profile_for(MODEL).traces_dir)
     original_trial=experiment_trial_id(args.trial)
     for name in names:
@@ -124,6 +142,8 @@ def main(argv=None):
         checked_case_hashes(REPO,args.dataset,name)
         dest=trace_path(name,'single_call',traces_dir=profile_for(MODEL).traces_dir,trial=trial)
         if dest.exists():raise FileExistsError(dest)
+        else:
+            pass
     failures=[]
     with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
         futures={pool.submit(run_one,n,dataset=args.dataset,trial=trial,max_tokens=args.max_tokens,
@@ -134,5 +154,9 @@ def main(argv=None):
             except Exception as exc:
                 failures.append(futures[future]);print(f"{futures[future]} failed: {type(exc).__name__}; trace retained",flush=True)
     if failures:raise SystemExit(f"Failed trials: {failures}")
+    else:
+        pass
 
 if __name__=='__main__':main()
+else:
+    pass

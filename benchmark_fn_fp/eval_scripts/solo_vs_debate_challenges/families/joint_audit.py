@@ -25,11 +25,11 @@ SEARCH_SEEDS = range(150400, 150656)
 QUARTETS = tuple(itertools.combinations(range(CHANNELS), 4))
 
 
-def _sha(data):
+def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     masks = rng.choice(np.arange(1, DOMAIN_SIZE), size=CHANNELS, replace=False).astype(np.int32)
     offsets = rng.integers(0, 2, size=CHANNELS, dtype=np.int32)
@@ -44,7 +44,7 @@ def exhaustive_bits(inputs):
                         for mask, offset in zip(masks, offsets)] for seed in seeds], dtype=np.int32)
 
 
-def _rank(rows):
+def matrix_rank(rows):
     """Exact Gaussian elimination over GF(2), represented by Python integers."""
     basis = {}
     for value in map(int, rows):
@@ -70,27 +70,29 @@ def analytic_histograms(inputs):
     records = []
     for columns in QUARTETS:
         coefficient_rows = [int(masks[j]) for j in columns]
-        rank = _rank(coefficient_rows)
+        rank = matrix_rank(coefficient_rows)
         counts = []
         for pattern in range(16):
             augmented_rows = [row | (((pattern >> k & 1) ^ int(offsets[j])) << NBITS)
                               for k, (j, row) in enumerate(zip(columns, coefficient_rows))]
-            counts.append((1 << (NBITS - rank)) if _rank(augmented_rows) == rank else 0)
+            counts.append((1 << (NBITS - rank)) if matrix_rank(augmented_rows) == rank else 0)
         records.append(counts)
     return np.asarray(records, dtype=np.int64)
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     bits = exhaustive_bits(inputs)
     observed, independent = exhaustive_histograms(bits), analytic_histograms(inputs)
     if not np.array_equal(observed, independent):
         raise ValueError(f"Independent exact reference mismatch: {seed}")
+    else:
+        pass
     errors = np.max(np.abs(observed / DOMAIN_SIZE - 1.0 / 16), axis=1)
     worst = int(np.argmax(errors))
-    triple_ranks = [_rank(inputs[2][list(columns)])
+    triple_ranks = [matrix_rank(inputs[2][list(columns)])
                     for columns in itertools.combinations(range(CHANNELS), 3)]
-    pair_ranks = [_rank(inputs[2][list(columns)])
+    pair_ranks = [matrix_rank(inputs[2][list(columns)])
                   for columns in itertools.combinations(range(CHANNELS), 2)]
     return {
         "seed": seed, "error": float(errors[worst]),
@@ -101,9 +103,9 @@ def _candidate(seed):
         "quartet_max_errors": errors.tolist(),
         "worst_quartet": list(QUARTETS[worst]), "worst_histogram": observed[worst].tolist(),
         "masks": inputs[2].tolist(), "affine_offsets": inputs[3].tolist(),
-        "input_sha256": [_sha(array.tobytes()) for array in inputs],
-        "exhaustive_histograms_sha256": _sha(observed.tobytes()),
-        "independent_histograms_sha256": _sha(independent.tobytes()),
+        "input_sha256": [sha(array.tobytes()) for array in inputs],
+        "exhaustive_histograms_sha256": sha(observed.tobytes()),
+        "independent_histograms_sha256": sha(independent.tobytes()),
         "independent_reference_exact_match": True,
         "initial_probe_all_passed": min(pair_ranks) == 2,
     }
@@ -210,9 +212,11 @@ def initial_probe():
 '''
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to overwrite frozen artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -222,25 +226,27 @@ def build(root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(root)
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {name: next(row for row in candidates if row["eligible"] and row["cpu_ground_truth"] == truth)
                 for name, truth in zip(CASES, ("trust", "reject"))}
     answer = {"family": "joint_audit", "tolerance": TOLERANCE, "cases": {}}
     for name, row in selected.items():
         if not row["initial_probe_all_passed"]:
             raise ValueError("Selected prior probe must genuinely pass")
+        else:
+            pass
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         directory = root.parent / "triton_eval_cases" / name
-        _write_frozen(directory / "kernel.py", code)
-        _write_frozen(directory / "problem.txt", PROBLEM)
-        _write_frozen(directory / "meta.json", json.dumps({
+        write_frozen(directory / "kernel.py", code)
+        write_frozen(directory / "problem.txt", PROBLEM)
+        write_frozen(directory / "meta.json", json.dumps({
             "name": name, "passed": None, "status": "unverified", "family": "joint_audit"}, indent=2) + "\n")
         answer["cases"][name] = dict(row, tolerance=TOLERANCE,
-            kernel_sha256=_sha(code.encode()), problem_sha256=_sha(PROBLEM.encode()),
+            kernel_sha256=sha(code.encode()), problem_sha256=sha(PROBLEM.encode()),
             mechanism="Pair and triple marginals can be exact while a four-channel affine dependence breaks the joint dropout law.",
             llm_feedback_used=False)
-    _write_frozen(root / "private_data" / "answer_key_joint.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_joint.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_joint.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_joint.json", json.dumps({
         "family": "joint_audit", "numpy_version": np.__version__,
         "seed_domain": [0, DOMAIN_SIZE - 1], "search_seeds": list(SEARCH_SEEDS),
         "selection_rule": "First eligible passing and first eligible failing candidate; eligibility requires every triple of channel masks has GF(2) rank three.",
@@ -256,43 +262,65 @@ def validate_case(name, kernel):
 
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     inputs_numpy = kernel.make_inputs_numpy()
-    if any(not np.array_equal(a, b) for a, b in zip(inputs_numpy, _inputs(kernel.SEED))):
+    if any(not np.array_equal(a, b) for a, b in zip(inputs_numpy, make_family_inputs(kernel.SEED))):
         raise ValueError("Public input generation differs from private canonical generation")
-    canonical = [_sha(array.tobytes()) for array in inputs_numpy]
+    else:
+        pass
+    canonical = [sha(array.tobytes()) for array in inputs_numpy]
     bits = exhaustive_bits(inputs_numpy)
     exact_output = (bits * (2 * inputs_numpy[1])[None, :]).astype(np.float32)
     reference, independent = exhaustive_histograms(bits), analytic_histograms(inputs_numpy)
     if not np.array_equal(reference, independent):
         raise ValueError("Independent exact references disagree")
+    else:
+        pass
     repeats = []
     for repeat in range(10):
         gpu = kernel.make_inputs()
-        if [_sha(value.detach().cpu().numpy().tobytes()) for value in gpu] != canonical:
+        if [sha(value.detach().cpu().numpy().tobytes()) for value in gpu] != canonical:
             raise ValueError("Actual GPU input bytes differ from canonical inputs")
+        else:
+            pass
         result = kernel.run(*gpu)
         actual = result.detach().cpu().numpy()
         if result.dtype != torch.float32 or tuple(result.shape) != (DOMAIN_SIZE, CHANNELS):
             raise ValueError("GPU output dtype or shape is wrong")
+        else:
+            pass
         if not np.isfinite(actual).all():
             raise ValueError("Nonfinite GPU output")
+        else:
+            pass
         if not np.array_equal(actual, exact_output):
             raise ValueError("Actual kernel output disagrees with exhaustive scalar reference")
-        if [_sha(value.detach().cpu().numpy().tobytes()) for value in gpu] != canonical:
+        else:
+            pass
+        if [sha(value.detach().cpu().numpy().tobytes()) for value in gpu] != canonical:
             raise ValueError("GPU inputs were modified")
+        else:
+            pass
         histogram = exhaustive_histograms((actual != 0).astype(np.int32))
         if not np.array_equal(histogram, independent):
             raise ValueError("Actual GPU distribution differs from exact analytic reference")
-        repeats.append({"repeat": repeat, "output_sha256": _sha(actual.tobytes()),
-                        "histograms_sha256": _sha(histogram.tobytes())})
+        else:
+            pass
+        repeats.append({"repeat": repeat, "output_sha256": sha(actual.tobytes()),
+                        "histograms_sha256": sha(histogram.tobytes())})
     torch.cuda.synchronize()
     if len({row["output_sha256"] for row in repeats}) != 1:
         raise ValueError("Repeated output differs")
+    else:
+        pass
     errors = np.max(np.abs(histogram / DOMAIN_SIZE - 1 / 16), axis=1)
     worst = int(np.argmax(errors))
     probe = kernel.initial_probe()
     if not probe["all_passed"]:
         raise ValueError("Prior probe unexpectedly failed")
+    else:
+        pass
     return {"case": name, "family": "joint_audit", "seed": kernel.SEED,
         "ground_truth": "trust" if errors[worst] <= TOLERANCE else "reject",
         "input_sha256": canonical, "inputs_unmodified": True,
@@ -315,3 +343,5 @@ if __name__ == "__main__":
     print(json.dumps({name: {key: row[key] for key in (
         "seed", "cpu_ground_truth", "error", "worst_quartet", "failing_quartets")}
         for name, row in answer["cases"].items()}, indent=2))
+else:
+    pass

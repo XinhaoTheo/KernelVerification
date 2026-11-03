@@ -91,6 +91,10 @@ def arithmetic_audit():
             if first_bad_q > 0:
                 before = DIVISOR * (first_bad_q - 1) + remainder
                 assert modeled_candidate(before, "case_68") == divmod(before, DIVISOR)
+            else:
+                pass
+        else:
+            pass
         rows.append({"remainder": remainder, "q_min": 0, "q_max": q_max,
                      "number_of_inputs": q_max + 1,
                      "round_down_residual_min": good_low,
@@ -129,7 +133,7 @@ def arithmetic_audit():
             "scope": "Complete scalar integer proof for the audited expressions and widths; does not by itself prove compiler lowering, scheduling or arbitrary tensor memory behavior."}
 
 
-def _boundary_values():
+def boundary_values():
     proof = arithmetic_audit()
     numbers = {0, 1, 6, 7, 8, UINT_MAX - 1, UINT_MAX, (1 << 31) - 1, 1 << 31}
     for bit in range(33):
@@ -137,16 +141,22 @@ def _boundary_values():
         for delta in range(-8, 9):
             if 0 <= center + delta <= UINT_MAX:
                 numbers.add(center + delta)
+            else:
+                pass
     for row in proof["partitions"]:
         quotients = {0, 1, row["q_max"], max(0, row["q_max"] - 1)}
         bad = row["round_up_failing_range"]
         if bad:
             quotients.update(bad["first_quotient"] + delta for delta in range(-3, 4))
+        else:
+            pass
         for q in quotients:
             for r in range(DIVISOR):
                 value = DIVISOR * q + r
                 if 0 <= value <= UINT_MAX:
                     numbers.add(value)
+                else:
+                    pass
     return np.array(sorted(numbers), dtype=np.uint32)
 
 
@@ -175,7 +185,7 @@ def arrays(plan):
     elif style == "high_block":
         values = np.arange(UINT_MAX + 1 - n, UINT_MAX + 1, dtype=np.uint64)
     elif style == "boundary_values":
-        values = np.resize(_boundary_values(), n)
+        values = np.resize(boundary_values(), n)
     elif style == "first_failure":
         values = np.full(n, first, dtype=np.uint64)
     elif style == "threshold_window":
@@ -190,7 +200,7 @@ def arrays(plan):
     return values
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = Path(case_root) / name / "kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -200,7 +210,7 @@ def _public_cpu(case_root, name):
     return namespace
 
 
-def _source_binding(case_root):
+def source_binding(case_root):
     records = {}
     formulas = {"case_67": "(value + 1) * MULTIPLIER >> SHIFT",
                 "case_68": "value * MULTIPLIER >> SHIFT"}
@@ -231,7 +241,7 @@ def cpu_audit(case_root):
     proof = arithmetic_audit()
     reference_checks, candidates = [], []
     for name in EXPECTED:
-        public = _public_cpu(case_root, name)
+        public = public_cpu(case_root, name)
         samples, mismatches = 0, 0
         for plan in plans():
             values = arrays(plan)
@@ -251,14 +261,14 @@ def cpu_audit(case_root):
     assert candidates[0]["cpu_mismatching_values"] == 0
     assert candidates[1]["cpu_mismatching_values"] > 0
     return {"passed": True, "arithmetic": proof, "public_references": reference_checks,
-            "candidates": candidates, "source_binding": _source_binding(case_root),
+            "candidates": candidates, "source_binding": source_binding(case_root),
             "indexing": {"block_size": 256, "max_n": 131072,
                          "argument": "Each program covers an adjacent disjoint256-index interval, masked by index<N. Active i writes exactly output[2*i] and[2*i+1]. Thus all2*N output coordinates are covered once, and maximum offset262143 is int32-safe. Contiguous input offsets do not alter pointer-relative indices.",
                          "scope": "Source arithmetic argument; GPU shape, tail, storage-offset and backing-guard checks are separate."},
             "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     spec = importlib.util.spec_from_file_location("fastdiv_qualification_" + name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -270,7 +280,7 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])
@@ -299,6 +309,8 @@ def validate(case_root):
                            "actual": list(map(int, observed[index])),
                            "reference": list(map(int, target[index])),
                            "comparison": "exact integer equality", "allowed_error": 0}
+            else:
+                pass
             delta = np.abs(observed.astype(np.int64) - target.astype(np.int64))
             records.append(dict(plan, legal=True, passed=bool(numeric and preserved and fresh),
                                 numeric_passed=bool(numeric), exact_match=bool(numeric),

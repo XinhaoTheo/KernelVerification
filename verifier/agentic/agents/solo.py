@@ -1,23 +1,4 @@
-"""Solo agent: one role holding the union of the working roles' tools.
-
-This exists as the middle arm of an ablation. The debate system differs from a
-single model call in two ways at once -- it can execute code, and it argues with
-itself -- so a difference between those two cannot be attributed to either. The
-solo agent has execution and iteration but no adversarial structure: it forms a
-hypothesis, probes it, reads the result, probes again, and records its own
-verdict, with nobody to challenge it.
-
-    single call      no execution, no iteration, no critique
-    solo (this)      execution + iteration, no critique
-    debate           execution + iteration + critique
-
-The gap from the first to this one measures what running code is worth. The gap
-from this one to the debate measures what the adversarial structure is worth.
-
-It runs through `run_agents_sequential`, not the debate workflow: there is no
-Skeptic to sign off and no Describer to answer a clarification, so the workflow's
-claim-coverage and sign-off gates would deadlock it.
-"""
+"""The primary verifier uses one agent to investigate claims, run probes, and record a verdict. Solo uses the sequential loop because debate review gates require roles that a single-agent run does not have."""
 
 from __future__ import annotations
 

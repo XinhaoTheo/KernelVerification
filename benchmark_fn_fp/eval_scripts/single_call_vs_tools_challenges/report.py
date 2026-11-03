@@ -26,16 +26,16 @@ ARMS = ("single_call", "solo", "debate")
 OUTCOMES = ("correct", "wrong_verdict", "abstention", "token_limit", "no_verdict", "unscored", "pending")
 
 
-def _read(path: Path):
+def read(path: Path):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def _counts(rows):
+def summarize_counts(rows):
     counts = Counter(row["outcome"] for row in rows)
     return {name: counts[name] for name in OUTCOMES}
 
 
-def _costs(rows):
+def costs(rows):
     priced = [row for row in rows if row.get("usd") is not None]
     complete = [row for row in priced if row["usage_coverage_status"] == "complete"]
     partial = [row for row in priced if row["usage_coverage_status"] == "partial"]
@@ -54,11 +54,11 @@ def _costs(rows):
     }
 
 
-def _finished(row):
+def finished(row):
     return row["status"] in {"completed", "error"}
 
 
-def _valid_finished(row):
+def valid_finished(row):
     return row["status"] == "completed" and not row["protocol_issues"] and not row.get("runner_error")
 
 
@@ -73,6 +73,8 @@ def replication_gate(rows, labels):
     for row in rows:
         if row["provider"] == "fireworks" and row["model"] == MODEL and row["arm"] in ARMS:
             by_case[row["case"]][row["arm"]].append(row)
+        else:
+            pass
     details = {}
     for case, label in sorted(labels.items()):
         arms = by_case[case]
@@ -80,30 +82,30 @@ def replication_gate(rows, labels):
             attempts.sort(key=trace_selection_key)
         source = arms["single_call"][:3]
         tool_windows = {arm: arms[arm][:2] for arm in ("solo", "debate")}
-        source_finished = len(source) == 3 and all(_finished(row) for row in source)
-        source_valid = len(source) == 3 and all(_valid_finished(row) for row in source)
-        source_wrong = sum(_valid_finished(row) and row["outcome"] == "wrong_verdict" for row in source)
-        tool_correct = {arm: sum(_valid_finished(row) and row["outcome"] == "correct" for row in window)
+        source_finished = len(source) == 3 and all(finished(row) for row in source)
+        source_valid = len(source) == 3 and all(valid_finished(row) for row in source)
+        source_wrong = sum(valid_finished(row) and row["outcome"] == "wrong_verdict" for row in source)
+        tool_correct = {arm: sum(valid_finished(row) and row["outcome"] == "correct" for row in window)
                         for arm, window in tool_windows.items()}
         passed = source_valid and source_wrong >= 2 and all(tool_correct[arm] == 2 for arm in tool_windows)
-        enough_finished = source_finished and all(len(window) == 2 and all(_finished(row) for row in window)
+        enough_finished = source_finished and all(len(window) == 2 and all(finished(row) for row in window)
                                                   for window in tool_windows.values())
         later_tool_counterexamples = [row["attempt_id"] for arm in ("solo", "debate")
                                       for row in arms[arm][2:]
-                                      if _finished(row) and (not _valid_finished(row) or row["outcome"] != "correct")]
+                                      if finished(row) and (not valid_finished(row) or row["outcome"] != "correct")]
         details[case] = {
             "family": label["family"], "passed": passed,
             "status": "passed" if passed else "failed" if enough_finished else "pending",
             "source_wrong_in_first_three": source_wrong,
             "source_first_three_finished": source_finished,
             "source_first_three_protocol_valid": source_valid,
-            "source_first_three_outcomes": _counts(source),
+            "source_first_three_outcomes": summarize_counts(source),
             "tool_correct_in_first_two": tool_correct,
             "window_attempts": {"single_call": [row["attempt_id"] for row in source],
                                 **{arm: [row["attempt_id"] for row in window]
                                    for arm, window in tool_windows.items()}},
             "total_attempts": {arm: len(arms[arm]) for arm in ARMS},
-            "all_attempt_outcomes": {arm: _counts(arms[arm]) for arm in ARMS},
+            "all_attempt_outcomes": {arm: summarize_counts(arms[arm]) for arm in ARMS},
             "later_tool_counterexamples": later_tool_counterexamples,
         }
     families = sorted({row["family"] for row in details.values() if row["passed"]})
@@ -115,10 +117,10 @@ def replication_gate(rows, labels):
     }
 
 
-def _construction_summary(root):
+def construction_summary(root):
     entries = []
     for path in sorted((root / "private_data").glob("search_log_*.json")):
-        data = _read(path)
+        data = read(path)
         candidates = data.get("candidates") if isinstance(data, dict) else None
         entries.append({
             "family": data.get("family", path.stem.removeprefix("search_log_")) if isinstance(data, dict)
@@ -134,11 +136,13 @@ def _construction_summary(root):
 def derive(root=ROOT, *, cases=None):
     root = Path(root)
     benchmark = benchmark_root(root)
-    validation = _read(root / "private_data" / "validation_gpu.json")
+    validation = read(root / "private_data" / "validation_gpu.json")
     validation = {**validation, "cases": remap_validation_cases(
         validation.get("cases", {}), DATASET, load_registry(benchmark))}
     if cases is not None:
         validation = {**validation, "cases": {case: row for case, row in validation["cases"].items() if case in cases}}
+    else:
+        pass
     labels = validation["cases"]
     records = [record for record in iter_trace_records(benchmark_dir=benchmark, include_archived=True)
                if record["dataset"] == DATASET and (cases is None or record["case"] in cases)]
@@ -151,7 +155,7 @@ def derive(root=ROOT, *, cases=None):
             row = dict(derived)
             path = benchmark / row["path"]
             record = by_path[str(path.resolve())]
-            metadata = record.get("metadata") or _read(path / "trace_meta.json")
+            metadata = record.get("metadata") or read(path / "trace_meta.json")
             frozen = labels.get(row["case"], {})
             row.update({
                 "attempt_id": "/".join(str(row[key]) for key in ("case", "arm", "trial")),
@@ -167,30 +171,44 @@ def derive(root=ROOT, *, cases=None):
             if row["status"] in {"running", "queued", "reserved", "started"}:
                 row["outcome"] = "pending"
                 row["correct"] = None
+            else:
+                pass
             row["protocol_issues"] = []
             if row["model"] != MODEL or row["provider"] != "fireworks":
                 row["protocol_issues"].append("different model or provider")
+            else:
+                pass
             if row["max_tokens"] != 65536:
                 row["protocol_issues"].append("max_tokens differs from 65536")
+            else:
+                pass
             if row["arm"] in {"solo", "debate"}:
                 expected_rounds = 10 if row["arm"] == "solo" else 4
                 if row["max_rounds"] != expected_rounds:
                     row["protocol_issues"].append(f"max_rounds differs from {expected_rounds}")
+                else:
+                    pass
+            else:
+                pass
             for key in ("kernel_sha256", "problem_sha256"):
                 if not frozen.get(key) or row[key] != frozen[key]:
                     row["protocol_issues"].append(f"unverified or changed {key}")
+                else:
+                    pass
             row["usage_coverage_status"] = row.get("usage_coverage", {}).get("status", "unknown")
             row["api_calls_captured"] = row.get("usage_coverage", {}).get("captured_calls", 0)
             row["responses_with_usage"] = row.get("usage_coverage", {}).get("responses_with_usage", 0)
             row["missing_response_calls"] = row.get("usage_coverage", {}).get("missing_response_calls", [])
-            verdict = _read(path / "verdict.json")
+            verdict = read(path / "verdict.json")
             row["reason"] = verdict.get("reason") or row.get("reason")
             failure_file = metadata.get("failure_file")
             if failure_file and Path(failure_file).name == failure_file:
-                failure = _read(path / failure_file)
+                failure = read(path / failure_file)
                 row["runner_error"] = row.get("runner_error") or failure.get("message") or failure.get("failure_kind")
+            else:
+                pass
             row["provider_errors"] = [
-                {"call": failure.parent.name, "details": _read(failure)}
+                {"call": failure.parent.name, "details": read(failure)}
                 for failure in sorted((path / "llm_calls").glob("*/error.json"))]
             row["trace_link"] = trace_link(root, path,
                 "transcript.md" if (path / "transcript.md").exists() else "trace_meta.json")
@@ -209,12 +227,12 @@ def derive(root=ROOT, *, cases=None):
     for arm in ARMS:
         attempts = [row for row in rows if row["arm"] == arm]
         arms[arm] = {
-            "attempts": len(attempts), "finished_attempts": sum(_finished(row) for row in attempts),
+            "attempts": len(attempts), "finished_attempts": sum(finished(row) for row in attempts),
             "pending_attempts": sum(row["outcome"] == "pending" for row in attempts),
             "phase_counts": dict(Counter(row["phase"] for row in attempts)),
-            "finished_phase_counts": dict(Counter(row["phase"] for row in attempts if _finished(row))),
-            "outcomes": _counts(attempts), "status_counts": dict(Counter(row["status"] for row in attempts)),
-            "probes": sum(row.get("probes", 0) for row in attempts), **_costs(attempts),
+            "finished_phase_counts": dict(Counter(row["phase"] for row in attempts if finished(row))),
+            "outcomes": summarize_counts(attempts), "status_counts": dict(Counter(row["status"] for row in attempts)),
+            "probes": sum(row.get("probes", 0) for row in attempts), **costs(attempts),
         }
     # Local rN names are independent per arm; pair the original experiment batch.
     paired = defaultdict(dict)
@@ -225,13 +243,19 @@ def derive(root=ROOT, *, cases=None):
                    json.dumps({k: v for k, v in protocol.items() if k != "max_rounds"}, sort_keys=True))
             if row["arm"] in paired[key]:
                 raise ValueError(f"Duplicate experiment arm: {key}/{row['arm']}")
+            else:
+                pass
             paired[key][row["arm"]] = row
+        else:
+            pass
     comparisons = []
     for key, pair in sorted(paired.items()):
         if set(pair) != {"solo", "debate"}:
             continue
+        else:
+            pass
         solo, debate = pair["solo"], pair["debate"]
-        usable = _valid_finished(solo) and _valid_finished(debate)
+        usable = valid_finished(solo) and valid_finished(debate)
         comparisons.append({
             "case": key[0], "trial": key[1], "provider": key[2], "model": key[3],
             "solo_outcome": solo["outcome"], "debate_outcome": debate["outcome"],
@@ -243,26 +267,28 @@ def derive(root=ROOT, *, cases=None):
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(), "dataset": DATASET,
         "protocol": "README.md", "configured_model": MODEL, "labels": validation,
-        "construction": _construction_summary(root), "rows": rows, "arms": arms,
+        "construction": construction_summary(root), "rows": rows, "arms": arms,
         "candidate_cases_validated": len(labels), "cases_with_recorded_attempts": len({row["case"] for row in rows}),
         "initial_attempts": sum(row["phase"] == "initial" for row in rows),
         "confirmation_attempts": sum(row["phase"] == "confirmation" for row in rows),
         "additional_attempts": sum(row["phase"] == "additional" for row in rows),
-        "finished_initial_attempts": sum(row["phase"] == "initial" and _finished(row) for row in rows),
-        "finished_confirmation_attempts": sum(row["phase"] == "confirmation" and _finished(row) for row in rows),
-        "finished_additional_attempts": sum(row["phase"] == "additional" and _finished(row) for row in rows),
+        "finished_initial_attempts": sum(row["phase"] == "initial" and finished(row) for row in rows),
+        "finished_confirmation_attempts": sum(row["phase"] == "confirmation" and finished(row) for row in rows),
+        "finished_additional_attempts": sum(row["phase"] == "additional" and finished(row) for row in rows),
         "replication_gate": replication_gate(rows, labels), "matched_tool_comparisons": comparisons,
-        "model_provider_trial_groups": common["arms"], **_costs(rows),
+        "model_provider_trial_groups": common["arms"], **costs(rows),
     }
 
 
-def _cell(value):
+def cell(value):
     if value is None:
         return "—"
+    else:
+        pass
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def _money(value):
+def money(value):
     return "unknown" if value is None else f"${value:.6f}"
 
 
@@ -291,6 +317,8 @@ def main(*, export_json=False):
         output = ROOT / "private_data" / "reports" / "scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    else:
+        pass
     print(json.dumps({"attempts": len(report["rows"]), "replication_gate_passed": report["replication_gate"]["passed"],
                       "qualifying_families": report["replication_gate"]["qualifying_families"],
                       "recorded_api_estimate_usd": report["recorded_api_estimate_usd"]}, indent=2))
@@ -302,3 +330,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export JSON under private_data/reports/")
     main(export_json=parser.parse_args().json)
+else:
+    pass

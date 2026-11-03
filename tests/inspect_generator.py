@@ -62,7 +62,7 @@ def get_init_inputs():
 }
 
 
-def _hr(title: str) -> None:
+def hr(title: str) -> None:
     print(f"\n{'=' * 6} {title} {'=' * (72 - len(title))}")
 
 
@@ -78,7 +78,7 @@ def main() -> int:
     artifact = generate_kernel(PROBLEMS[args.problem])
     dt = time.time() - t0
 
-    _hr("SUMMARY")
+    hr("SUMMARY")
     print(f"  passed         = {artifact['passed']}")
     print(f"  session_dir    = {artifact['session_dir']}")
     print(f"  kernel_code    = {len(artifact['kernel_code'])} chars")
@@ -87,18 +87,20 @@ def main() -> int:
 
     sd = Path(artifact["session_dir"])
     if sd.exists():
-        _hr(f"SESSION DIR FILES ({sd})")
+        hr(f"SESSION DIR FILES ({sd})")
         for p in sorted(sd.iterdir()):
             size = p.stat().st_size
             print(f"  {size:>8}  {p.name}")
+    else:
+        pass
 
-    _hr("KERNEL CODE")
+    hr("KERNEL CODE")
     print(artifact["kernel_code"] or "(empty — generator failed)")
 
-    _hr("TEST CODE")
+    hr("TEST CODE")
     print(artifact["test_code"] or "(empty)")
 
-    _hr("RAW RETURN")
+    hr("RAW RETURN")
     for k, v in artifact["raw"].items():
         if isinstance(v, str) and len(v) > 200:
             print(f"  {k}: <{len(v)} chars>")
@@ -110,3 +112,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+else:
+    pass

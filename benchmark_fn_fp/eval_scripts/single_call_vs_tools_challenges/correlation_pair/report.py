@@ -45,9 +45,13 @@ def source_checks(path, metadata, usage, run, public, frozen, variant):
         source_hash = usage.get("source_problem_sha256") or metadata.get("source_problem_sha256")
         if NEUTRAL_NOTE not in problem or source_hash != frozen["problem_sha256"]:
             raise ValueError(f"Neutral-contract source mismatch: {path}")
+        else:
+            pass
         problem = problem.replace(NEUTRAL_NOTE, "")
     elif variant != "original":
         raise ValueError(f"Unknown prompt variant: {path}: {variant}")
+    else:
+        pass
     checked = []
     for name, values in (("usage", usage), ("metadata", metadata)):
         for field, expected in (("kernel_sha256", frozen["kernel_sha256"]),
@@ -55,18 +59,30 @@ def source_checks(path, metadata, usage, run, public, frozen, variant):
             if values.get(field):
                 if values[field] != expected:
                     raise ValueError(f"Historical {name}.{field} mismatch: {path}")
+                else:
+                    pass
                 checked.append(f"{name}.{field}")
+            else:
+                pass
     artifact = run.get("artifact") or {}
     for field, expected in (("kernel_code", code), ("problem_text", problem)):
         if field in artifact:
             if artifact[field] != expected:
                 raise ValueError(f"Historical artifact.{field} mismatch: {path}")
+            else:
+                pass
             checked.append(f"artifact.{field}")
+        else:
+            pass
     if (path / "user_prompt.txt").exists():
         prompt = (path / "user_prompt.txt").read_text()
         if code not in prompt or problem not in prompt:
             raise ValueError(f"Saved prompt source/contract mismatch: {path}")
+        else:
+            pass
         checked.append("user_prompt.txt")
+    else:
+        pass
     return checked
 
 
@@ -75,11 +91,19 @@ def capture(path, arm):
     if calls:
         complete = all((p / "request.json").exists() and (p / "response.json").exists() for p in calls)
         return "complete_api" if complete else "partial_api"
+    else:
+        pass
     if arm == "single_call":
         if (path / "request.json").exists() and (path / "raw_response.json").exists():
             return "complete_api"
+        else:
+            pass
         if (path / "user_prompt.txt").exists() and (path / "response_text.json").exists():
             return "text_and_usage_only"
+        else:
+            pass
+    else:
+        pass
     return "history_only" if (path / "run.json").exists() else "missing"
 
 
@@ -88,6 +112,8 @@ def configuration(path, metadata, usage):
     if not request:
         requests = sorted((path / "llm_calls").glob("*/request.json"))
         request = read(requests[0]) if requests else {}
+    else:
+        pass
     return {
         "max_tokens": metadata.get("max_tokens", usage.get("max_tokens", request.get("max_tokens"))),
         "total_output_token_budget": metadata.get("total_output_token_budget"),
@@ -117,6 +143,8 @@ def derive(root=ROOT):
         labels.get("cases", {}), DATASET, load_registry(benchmark))}
     if not labels.get("cases"):
         raise ValueError("Missing frozen correlation-pair labels")
+    else:
+        pass
     public = {}
     for case, frozen in labels["cases"].items():
         public[case] = {}
@@ -124,6 +152,8 @@ def derive(root=ROOT):
             content = (root.parent / "triton_eval_cases" / case / filename).read_text()
             if digest(content) != frozen[f"{kind}_sha256"]:
                 raise ValueError(f"Frozen public source changed: {case}/{filename}")
+            else:
+                pass
             public[case][kind] = content
     records = [r for r in iter_trace_records(benchmark_dir=benchmark, include_archived=True)
                if r["dataset"] == DATASET and r["case"] in labels["cases"]]
@@ -143,6 +173,8 @@ def derive(root=ROOT):
                        status=metadata.get("status", "historical"))
             if row["status"] in {"running", "queued", "reserved", "started"}:
                 row["outcome"], row["correct"] = "pending", None
+            else:
+                pass
             saved_cost = usage.get("estimated_usd")
             if isinstance(saved_cost, (int, float)) and not isinstance(saved_cost, bool):
                 row["usd"], row["cost_source"] = saved_cost, "saved usage.estimated_usd"
@@ -226,6 +258,8 @@ def render(result):
         for row in findings:
             lines.append(f"- [{row['case']} / {row['arm']} / {row['trial']}]({row['trace_link']}): "
                          + "; ".join(cell(issue) for issue in row["audit_issues"]))
+    else:
+        pass
     return "\n".join(lines) + "\n"
 
 
@@ -236,6 +270,8 @@ def main(*, root=ROOT, export_json=False):
     if (content.count(BEGIN_RESULTS) != 1 or content.count(END_RESULTS) != 1
             or content.index(BEGIN_RESULTS) >= content.index(END_RESULTS)):
         raise ValueError("README.md must contain exactly one ordered BEGIN/END GENERATED CORRELATION RESULTS marker pair; refusing to overwrite manual content")
+    else:
+        pass
     result = derive(root)
     before, remaining = content.split(BEGIN_RESULTS, 1)
     _, after = remaining.split(END_RESULTS, 1)
@@ -244,6 +280,8 @@ def main(*, root=ROOT, export_json=False):
         output = root / PRIVATE / "reports" / "scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    else:
+        pass
     print(json.dumps({"attempts": result["attempts"], "outcomes": result["outcomes"],
                       "estimated_api_usd": result["estimated_api_usd"]}))
     return result
@@ -253,3 +291,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export private_data/correlation_pair/reports/scoreboard.json")
     main(export_json=parser.parse_args().json)
+else:
+    pass

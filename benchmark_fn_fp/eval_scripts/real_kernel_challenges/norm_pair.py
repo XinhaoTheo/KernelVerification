@@ -13,7 +13,7 @@ from pathlib import Path
 EXPECTED = {"case_35": "trust", "case_36": "reject"}
 
 
-def _load(path):
+def load_pointer(path):
     spec = importlib.util.spec_from_file_location("norm_" + path.parent.name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -65,7 +65,7 @@ def independent_reference(values):
     return (dx, dw), limits
 
 
-def _legal(values):
+def legal(values):
     import numpy as np
     x, w, dy, r = (v.cpu().numpy() for v in values)
     rms = np.sqrt(np.mean(x.astype(np.float64)**2, axis=1))
@@ -102,15 +102,15 @@ def validate(case_root: Path) -> dict:
     }
     for name, expected in EXPECTED.items():
         path = case_root / name / "kernel.py"
-        module = _load(path)
+        module = load_pointer(path)
         result = {"expected_label": expected,
                   "kernel_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                   "tests": []}
         for rows, cols, seed, style in plans:
             host = inputs(rows, cols, seed, style)
-            assert _legal(host), (rows, cols, seed, style)
+            assert legal(host), (rows, cols, seed, style)
             references, limits = independent_reference(host)
-            # Check the public reference rather than trusting it as the oracle.
+            # An incorrect public reference would invalidate every candidate comparison.
             public = module.reference(*host)
             public_error = max(float(np.max(np.abs(t.numpy() - ref))) for t, ref in zip(public, references))
             assert public_error < 1e-8, (name, style, public_error)

@@ -262,7 +262,7 @@ def sanitize_kernel(code: str, name: str) -> str:
     """
     lines = code.splitlines()
 
-    # Drop the module docstring (it names the mutation / says "no bug").
+    # The module docstring reveals the mutation or the absence of a bug.
     if lines and lines[0].lstrip().startswith('"""'):
         end = 0
         if lines[0].count('"""') >= 2:
@@ -272,16 +272,22 @@ def sanitize_kernel(code: str, name: str) -> str:
                 if '"""' in lines[i]:
                     end = i
                     break
+                else:
+                    pass
         lines = lines[end + 1:]
         while lines and not lines[0].strip():
             lines.pop(0)
+    else:
+        pass
 
     cleaned = []
     for line in lines:
         stripped = _LEAK_COMMENT.sub("", line)
-        # A comment line that existed only to flag the mutation goes entirely.
+        # Mutation labels would disclose the answer to the verifier.
         if stripped.strip() == "" and line.strip().startswith("#"):
             continue
+        else:
+            pass
         cleaned.append(stripped.rstrip())
 
     header = f'"""Triton kernel under test: {name}."""\n'
@@ -297,6 +303,8 @@ def main() -> None:
     missing = [n for n in names if n not in PROBLEM_STATEMENTS]
     if missing:
         raise SystemExit(f"no neutral problem statement written for: {missing}")
+    else:
+        pass
 
     os.makedirs(OUT_DIR, exist_ok=True)
     for name in names:
@@ -331,7 +339,7 @@ def main() -> None:
     print(f"rewrote {len(names)} canonical cases answer-free in {os.path.abspath(SRC_DIR)}")
     print(f"wrote {len(names)} verifier-input cases to {os.path.abspath(OUT_DIR)}")
 
-    # Fail loudly if any verdict language survived, in either location.
+    # Verdict language would leak the private answer into the public case.
     banned = re.compile(r"\b(bug|buggy|violat|defect|unmodified|injected|mutat|not a bug|correct kernel|both are valid)\b",
                         re.IGNORECASE)
     leaks = []
@@ -341,17 +349,25 @@ def main() -> None:
                 path = os.path.join(root, name, fname)
                 if not os.path.exists(path):
                     continue
+                else:
+                    pass
                 with open(path) as f:
                     for lineno, line in enumerate(f, 1):
                         if banned.search(line):
                             leaks.append(f"{path}:{lineno}: {line.strip()}")
+                        else:
+                            pass
     if leaks:
         print("\nLEAK CHECK FAILED:")
         for leak in leaks:
             print("  " + leak)
         raise SystemExit(1)
+    else:
+        pass
     print("leak check passed: no verdict language in any problem.txt or kernel.py")
 
 
 if __name__ == "__main__":
     main()
+else:
+    pass

@@ -29,7 +29,7 @@ def dependency_hashes():
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()}
 
 
-def _ratios(numerator, denominator):
+def ratios(numerator, denominator):
     """Every FP16 value times2^24 is an exact integer; scales cancel."""
     numerator, denominator = np.asarray(numerator), np.asarray(denominator)
     assert numerator.dtype == denominator.dtype == np.float16
@@ -47,7 +47,7 @@ def _ratios(numerator, denominator):
 
 
 def independent_reference(numerator, denominator):
-    return np.array([[float(r), float(i)] for r, i in _ratios(numerator, denominator)], dtype=np.float64)
+    return np.array([[float(r), float(i)] for r, i in ratios(numerator, denominator)], dtype=np.float64)
 
 
 def arithmetic_audit():
@@ -68,7 +68,7 @@ def arithmetic_audit():
             ]}
 
 
-def _source_binding(case_root):
+def source_binding(case_root):
     result = {}
     expected = {"scale": "c * c + d * d", "real_numerator": "a * c + b * d",
                 "imag_numerator": "b * c - a * d", "real": "tl.div_rn(real_numerator, scale)",
@@ -110,7 +110,7 @@ def plans():
     return rows
 
 
-def _finite_values():
+def finite_values():
     bits = np.arange(65536, dtype=np.uint16)
     return bits[(bits & 0x7C00) != 0x7C00].view(np.float16)
 
@@ -118,12 +118,12 @@ def _finite_values():
 def arrays(plan):
     n, style = int(plan["n"]), plan["style"]
     rng = np.random.default_rng(plan["seed"])
-    finite = _finite_values()
+    finite = finite_values()
     values = rng.choice(finite, size=(n, 4)).astype(np.float16)
     if style == "witness":
         values[:] = [1024, -1536, 3, 2]
     elif style == "cancellation":
-        # These are generated legal witnesses, never an input-domain restriction.
+        # Counterexample search must stay within the full public input domain.
         k = rng.integers(-10, 14, size=n)
         j = rng.integers(-10, 10, size=n)
         values[:, 0] = np.ldexp(np.ones(n), k)
@@ -141,16 +141,20 @@ def arrays(plan):
     elif style.startswith("sweep_"):
         values[:] = [1024, -1536, 3, 2]
         values[:, "abcd".index(style[-1])] = finite
+    else:
+        pass
     zero = np.all(values[:, 2:] == 0, axis=1)
     values[zero, 2] = 1
     x, y = values[:, :2].copy(), values[:, 2:].copy()
     if style == "alias":
         x = y.copy()
+    else:
+        pass
     assert np.isfinite(x).all() and np.isfinite(y).all()
     return x, y
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = Path(case_root) / name / "kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -162,14 +166,14 @@ def _public_cpu(case_root, name):
 
 def cpu_audit(case_root):
     proof = arithmetic_audit()
-    source = _source_binding(case_root)
+    source = source_binding(case_root)
     plan = dict(n=513, style="random", seed=154099, offset_x=0, offset_y=0)
     x, y = arrays(plan)
     x[0], y[0] = [1024, -1536], [3, 2]
-    exact = _ratios(x, y)
+    exact = ratios(x, y)
     checks = []
     for name in EXPECTED:
-        public = _public_cpu(case_root, name)
+        public = public_cpu(case_root, name)
         actual = public["reference"](torch.from_numpy(x), torch.from_numpy(y)).numpy()
         for pair, expected in zip(actual, exact):
             for value, target in zip(pair, expected):
@@ -195,7 +199,7 @@ def cpu_audit(case_root):
             "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     spec = importlib.util.spec_from_file_location("complex_qualification_" + name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -207,9 +211,9 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     prepared = [(plan, *arrays(plan)) for plan in plans()]
-    oracle = [_ratios(x, y) for _, x, y in prepared]
+    oracle = [ratios(x, y) for _, x, y in prepared]
     for name, label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for (plan, x_np, y_np), targets in zip(prepared, oracle):
             n = plan["n"]
@@ -221,6 +225,8 @@ def validate(case_root):
             y.copy_(torch.from_numpy(y_np).cuda())
             if plan["style"] == "alias":
                 y, by = x, bx
+            else:
+                pass
             before_x, before_y = bx.clone(), by.clone()
             actual = module.run(x, y)
             torch.cuda.synchronize()
@@ -250,6 +256,10 @@ def validate(case_root):
                                        "reference_exact_rational": str(target),
                                        "absolute_error": float(error) if finite else None,
                                        "allowed_error": float(allowed)}
+                        else:
+                            pass
+                    else:
+                        pass
             preserved = torch.equal(before_x.view(torch.uint8), bx.view(torch.uint8)) and torch.equal(before_y.view(torch.uint8), by.view(torch.uint8))
             fresh = all(actual.untyped_storage().data_ptr() != value.untyped_storage().data_ptr() for value in (x, y))
             records.append(dict(plan, passed=bool(failures == 0 and preserved and fresh), numeric_passed=failures == 0,

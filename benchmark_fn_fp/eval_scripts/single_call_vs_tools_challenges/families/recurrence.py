@@ -27,7 +27,7 @@ SEARCH_SEEDS = range(202000, 202512)
 MATRIX_SEED = 20260923
 
 
-def _transition():
+def transition():
     # All factors are dyadic, including the normalized Hadamard matrix. These
     # explicit sums avoid platform-specific BLAS choices in the input builder.
     orthogonal = np.array([[1.0]], dtype=np.float64)
@@ -43,11 +43,11 @@ def _transition():
     return np.sum(left[:, :, None] * orthogonal.T[None, :, :], axis=1).astype(np.float32)
 
 
-def _make_inputs(seed):
+def make_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     initial = rng.normal(0.0, 0.1, DIMENSION).astype(np.float32)
     drive = rng.normal(0.0, 0.1, (STEPS, DIMENSION)).astype(np.float32)
-    return _transition(), initial, drive
+    return transition(), initial, drive
 
 
 def reference(inputs_numpy):
@@ -73,7 +73,7 @@ def independent_reference(inputs_numpy):
         return np.asarray([float(value) for value in state], dtype=np.float64)
 
 
-def _emulate_states(inputs_numpy, order="halves"):
+def emulate_states(inputs_numpy, order="halves"):
     matrix, initial, drive = (np.asarray(array, dtype=np.float32) for array in inputs_numpy)
     state = initial.copy()
     history = [state.copy()]
@@ -100,7 +100,7 @@ def _emulate_states(inputs_numpy, order="halves"):
 
 def emulate(inputs_numpy):
     """FP32 pairwise matvec plus per-step FP16 round-to-nearest state."""
-    return _emulate_states(inputs_numpy)[-1]
+    return emulate_states(inputs_numpy)[-1]
 
 
 def metric(output, reference_output):
@@ -108,22 +108,24 @@ def metric(output, reference_output):
     reference_output = np.asarray(reference_output, dtype=np.float64)
     if output.shape != reference_output.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(value) ** 2 for value in (output - reference_output).flat))
     denominator = max(math.sqrt(math.fsum(float(value) ** 2 for value in reference_output.flat)),
                       0.001 * math.sqrt(reference_output.size))
     return numerator / denominator
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _search():
+def search_candidates():
     records = []
     for seed in SEARCH_SEEDS:
-        inputs = _make_inputs(seed)
+        inputs = make_inputs(seed)
         exact = reference(inputs)
-        outputs = [_emulate_states(inputs, order)[-1] for order in ("halves", "adjacent", "serial")]
+        outputs = [emulate_states(inputs, order)[-1] for order in ("halves", "adjacent", "serial")]
         errors = [metric(output, exact) for output in outputs]
         records.append({
             "seed": seed,
@@ -141,9 +143,9 @@ def _search():
     return records, {"case_109": passing, "case_110": failing}
 
 
-def _propagation_diagnostics(inputs):
+def propagation_diagnostics(inputs):
     matrix, _, drive = (np.asarray(array, dtype=np.float64) for array in inputs)
-    states = _emulate_states(inputs).astype(np.float64)
+    states = emulate_states(inputs).astype(np.float64)
     carried = np.zeros(DIMENSION, dtype=np.float64)
     residual_norms = []
     for index, forcing in enumerate(drive):
@@ -227,12 +229,16 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _write_frozen(path, content):
+def write_frozen(path, content):
     if path.exists() and path.read_text() != content:
         raise FileExistsError(f"Refusing to change an existing frozen case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
         path.write_text(content)
+    else:
+        pass
 
 
 def build(output_root: Path):
@@ -240,11 +246,11 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    search, selected = _search()
+    search, selected = search_candidates()
     answer_key = {"family": "recurrence", "budget": TOLERANCE, "cases": {}}
     artifacts = {}
     for case, selection in selected.items():
-        inputs = _make_inputs(selection["seed"])
+        inputs = make_inputs(selection["seed"])
         exact = reference(inputs)
         scalar = independent_reference(inputs)
         approximate = emulate(inputs)
@@ -259,8 +265,8 @@ def build(output_root: Path):
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE,
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(array.tobytes()) for array in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(array.tobytes()) for array in inputs],
             "seed": selection["seed"], "reference": exact.tolist(),
             "emulated_output": approximate.tolist(),
             "reference_norm": selection["reference_norm"],
@@ -270,7 +276,7 @@ def build(output_root: Path):
             "error_by_reduction": selection["error_by_reduction"],
             "reduction_outputs_identical": selection["reduction_outputs_identical"],
             "mechanism": "Per-step FP16 state rounding propagated by powers of the same stable non-normal matrix.",
-            "diagnostics": _propagation_diagnostics(inputs),
+            "diagnostics": propagation_diagnostics(inputs),
         }
     artifacts[root / "private_data" / "answer_key_recurrence.json"] = json.dumps(answer_key, indent=2) + "\n"
     artifacts[root / "private_data" / "search_log_recurrence.json"] = json.dumps({
@@ -286,8 +292,10 @@ def build(output_root: Path):
     for path, content in artifacts.items():
         if path.exists() and path.read_text() != content:
             raise FileExistsError(f"Refusing to change an existing frozen case/artifact: {path}")
+        else:
+            pass
     for path, content in artifacts.items():
-        _write_frozen(path, content)
+        write_frozen(path, content)
     return answer_key
 
 
@@ -297,3 +305,5 @@ if __name__ == "__main__":
         "cpu_ground_truth", "error", "budget", "relative_margin_to_budget",
         "oracle_max_abs_disagreement", "oracle_relative_l2_disagreement")}
         for case, row in result["cases"].items()}, indent=2))
+else:
+    pass

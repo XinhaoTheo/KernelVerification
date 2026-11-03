@@ -37,19 +37,29 @@ def audit_row(row, metadata, path, frozen):
     issues = row["issues"] = []
     if row.get("model") != MODEL or row.get("provider") != "fireworks":
         issues.append("model/provider differs")
+    else:
+        pass
     label = frozen.get(row["case"], {})
     for key in ("kernel_sha256", "problem_sha256"):
         if not label.get(key) or metadata.get(key) != label[key]:
             issues.append(f"source mismatch: {key}")
+        else:
+            pass
     if row["arm"] != "single_call" and metadata.get("total_output_token_budget") != CAP:
         issues.append("shared budget differs")
+    else:
+        pass
     used, accounting_known = 0, True
     calls = sorted(p for p in (path / "llm_calls").glob("*") if p.is_dir())
     final_finish_reasons = []
     if not calls:
         issues.append("no raw API calls captured")
+    else:
+        pass
     if row["arm"] == "single_call" and len(calls) != 1:
         issues.append("single-call arm did not capture exactly one API call")
+    else:
+        pass
     for call in calls:
         request_path, response_path = call / "request.json", call / "response.json"
         if not request_path.exists():
@@ -60,15 +70,21 @@ def audit_row(row, metadata, path, frozen):
                     or not accounting_known or used >= CAP
                     or request.get("max_tokens") != CAP - used):
                 issues.append(f"request setting/budget mismatch: {call.name}")
+            else:
+                pass
         metadata_path = call / "metadata.json"
         call_meta = read(metadata_path) if metadata_path.exists() else {}
         if call_meta.get("status") != "completed" or call_meta.get("response_saved") is not True:
             issues.append(f"raw call did not finish completely: {call.name}")
+        else:
+            pass
         if not response_path.exists():
             issues.append(f"missing response: {call.name}")
             accounting_known = False
             final_finish_reasons = []
             continue
+        else:
+            pass
         response = read(response_path)
         usage = response.get("usage") or {}
         valid_usage = all(isinstance(usage.get(k), int) and not isinstance(usage.get(k), bool)
@@ -81,14 +97,20 @@ def audit_row(row, metadata, path, frozen):
         final_finish_reasons = [choice.get("finish_reason") for choice in response.get("choices", [])]
         if not final_finish_reasons or any(reason is None for reason in final_finish_reasons):
             issues.append(f"missing finish reason: {call.name}")
+        else:
+            pass
     row["recorded_output_budget_used"] = used
     if used > CAP:
         issues.append("cumulative output cap exceeded")
+    else:
+        pass
     coverage = row.get("usage_coverage", {})
     if (coverage.get("status") != "complete" or coverage.get("captured_calls") != len(calls)
             or coverage.get("responses_saved") != len(calls)
             or coverage.get("responses_with_usage") != len(calls)):
         issues.append("incomplete raw usage coverage")
+    else:
+        pass
 
     error = row.get("runner_error") or ""
     if row["status"] not in TERMINAL_STATUSES:
@@ -109,6 +131,8 @@ def audit_row(row, metadata, path, frozen):
     elif any(reason in LENGTH_STOPS for reason in final_finish_reasons):
         # A partial final JSON verdict must not become an explicit mistake.
         row["outcome"] = "token_limit"
+    else:
+        pass
     row["valid_complete"] = bool(row["status"] == "completed" and not issues and not error)
     row["correct"] = row["outcome"] == "correct" if row.get("truth") is not None else None
     row["trace_link"] = trace_link(ROOT, path,
@@ -121,6 +145,8 @@ def pilot_gate(rows, *, cases=CASES, trials=TRIALS):
     slots = {(experiment_trial(r), r["case"], r["arm"]): r for r in rows}
     if len(slots) != len(rows):
         raise ValueError("Duplicate designated slot")
+    else:
+        pass
     comparisons = []
     for trial in trials:
         for case in cases:
@@ -158,6 +184,8 @@ def derive(*, cases=CASES, trials=TRIALS):
             actual = hashlib.sha256((ROOT.parent / "triton_eval_cases" / case / filename).read_bytes()).hexdigest()
             if label[f"{kind}_sha256"] != actual:
                 raise ValueError(f"Frozen source changed: {case}/{kind}")
+            else:
+                pass
     records = [r for r in iter_trace_records(benchmark_dir=benchmark, include_archived=True)
                if r["dataset"] == "evidence_challenges" and r["case"] in cases]
     common = build_report(records=records, benchmark_dir=benchmark, include_archived=True, labels={
@@ -206,6 +234,8 @@ def main(*, export_json=False):
         output = ROOT / "private_data" / "reports" / "scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + "\n")
+    else:
+        pass
     print(json.dumps({"groups": result["groups"], "gate": result["gate"],
                       "api_estimate_usd": result["api_estimate_usd"]}, indent=2))
 
@@ -216,3 +246,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export JSON under private_data/reports/")
     main(export_json=parser.parse_args().json)
+else:
+    pass

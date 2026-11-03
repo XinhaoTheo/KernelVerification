@@ -36,16 +36,16 @@ OUTCOMES = ("correct", "wrong_verdict", "abstention", "token_limit", "no_verdict
 TERMINAL = {"completed", "error", "failed", "aborted", "cancelled", "timeout"}
 
 
-def _read(path):
+def read(path):
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def _counts(rows):
+def summarize_counts(rows):
     counts = Counter(row["outcome"] for row in rows)
     return {name: counts[name] for name in OUTCOMES}
 
 
-def _cost(rows):
+def cost(rows):
     priced = [row for row in rows if row.get("usd") is not None]
     return {
         "recorded_api_estimate_usd": round(sum(row["usd"] for row in priced), 6) if priced else None,
@@ -60,36 +60,50 @@ def _cost(rows):
     }
 
 
-def _labels(root, cases=CASES):
+def collect_labels(root, cases=CASES):
     registry = load_registry(benchmark_root(root))
     gpu = remap_validation_cases(
-        _read(root / "private_data" / "validation_gpu.json").get("cases", {}),
+        read(root / "private_data" / "validation_gpu.json").get("cases", {}),
         DATASET, registry)
     cpu = {}
     for path in sorted((root / "private_data").glob("answer_key_*.json")):
-        data = _read(path)
+        data = read(path)
         for case, row in remap_validation_cases(data.get("cases", {}), DATASET, registry).items():
             if case in cases:
                 if case in cpu:
                     raise ValueError(f"Duplicate CPU key: {case}")
+                else:
+                    pass
                 cpu[case] = {**row, "family": data["family"]}
+            else:
+                pass
     labels = {}
     for case in cases:
         candidate, validated = cpu.get(case, {}), gpu.get(case, {})
         if validated and not candidate:
             raise ValueError(f"GPU label without CPU key: {case}")
+        else:
+            pass
         for kind in ("kernel", "problem"):
             path = root.parent / "triton_eval_cases" / case / ("kernel.py" if kind == "kernel" else "problem.txt")
             key = f"{kind}_sha256"
             actual = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
             if candidate.get(key) and actual != candidate[key]:
                 raise ValueError(f"Frozen public source changed: {case}/{kind}")
+            else:
+                pass
             if validated and validated.get(key) != candidate.get(key):
                 raise ValueError(f"CPU/GPU source mismatch: {case}/{kind}")
+            else:
+                pass
         if validated and validated.get("ground_truth") != candidate.get("cpu_ground_truth"):
             raise ValueError(f"CPU/GPU label mismatch: {case}")
+        else:
+            pass
         if validated and validated.get("input_sha256") != candidate.get("input_sha256"):
             raise ValueError(f"CPU/GPU input mismatch: {case}")
+        else:
+            pass
         labels[case] = {
             "family": candidate.get("family", "pending"),
             "truth": validated.get("ground_truth", candidate.get("cpu_ground_truth")),
@@ -105,54 +119,80 @@ def _labels(root, cases=CASES):
     return labels
 
 
-def _request_config(path, metadata):
+def request_config(path, metadata):
     requests = sorted((path / "llm_calls").glob("*/request.json"))
     if not requests and (path / "request.json").exists():
         requests = [path / "request.json"]
+    else:
+        pass
     configs = []
     for source in requests:
-        request = _read(source)
+        request = read(source)
         configs.append({"reasoning_effort": request.get("reasoning_effort", "default"),
                         "max_tokens": request.get("max_tokens"), "model": request.get("model")})
     unique = {json.dumps(config, sort_keys=True) for config in configs}
     if len(unique) == 1:
         return configs[0], configs
+    else:
+        pass
     if unique:
         return {"reasoning_effort": "mixed", "max_tokens": "mixed", "model": "mixed"}, configs
+    else:
+        pass
     return {"reasoning_effort": metadata.get("reasoning_effort", "unknown"),
             "max_tokens": metadata.get("max_tokens"), "model": metadata.get("model")}, configs
 
 
-def _protocol_issues(row, frozen, planned=PLANNED):
+def protocol_issues(row, frozen, planned=PLANNED):
     expected = planned.get(experiment_trial(row))
     issues = []
     if not expected:
         issues.append("outside prespecified extension trials")
     elif row["arm"] not in expected["arms"]:
         issues.append("arm outside planned trial")
+    else:
+        pass
     if row["model"] != MODEL or row["provider"] != "fireworks":
         issues.append("model/provider mismatch")
+    else:
+        pass
     if expected:
         for key in ("reasoning_effort", "max_tokens"):
             if row[key] != expected[key]:
                 issues.append(f"{key} differs from {expected[key]}")
+            else:
+                pass
+    else:
+        pass
     if row["arm"] in {"solo", "debate"}:
         rounds = 10 if row["arm"] == "solo" else 4
         if row.get("max_rounds") != rounds:
             issues.append(f"max_rounds differs from {rounds}")
+        else:
+            pass
+    else:
+        pass
     for key in ("kernel_sha256", "problem_sha256"):
         if not frozen.get(key) or row.get(key) != frozen[key]:
             issues.append(f"unverified or changed {key}")
+        else:
+            pass
     if any(config["model"] != row["model"] for config in row["request_configs"]):
         issues.append("captured request model mismatch")
+    else:
+        pass
     if row["status"] == "completed" and not row["request_configs"]:
         issues.append("completed run has no raw request")
+    else:
+        pass
     return issues
 
 
-def _valid(row):
+def valid(row):
     if not row:
         return False
+    else:
+        pass
     coverage = row.get("usage_coverage", {})
     captured = coverage.get("captured_calls", 0)
     capture_complete = (coverage.get("status") == "complete" and captured > 0
@@ -168,6 +208,8 @@ def replication_gate(rows, labels, *, cases=CASES, low_trials=LOW_TRIALS, requir
     for row in rows:
         if experiment_trial(row) in low_trials:
             slots[(row["case"], row["arm"], experiment_trial(row))].append(row)
+        else:
+            pass
     details = {}
     for case in cases:
         windows = {arm: [slots[(case, arm, trial)] for trial in
@@ -176,10 +218,10 @@ def replication_gate(rows, labels, *, cases=CASES, low_trials=LOW_TRIALS, requir
         unique = {arm: [slot[0] if len(slot) == 1 else None for slot in window]
                   for arm, window in windows.items()}
         finished = all(row and row["status"] in TERMINAL for window in unique.values() for row in window)
-        source_valid = all(_valid(row) and row["outcome"] in {"correct", "wrong_verdict"}
+        source_valid = all(valid(row) and row["outcome"] in {"correct", "wrong_verdict"}
                            for row in unique["single_call"])
-        wrong = sum(_valid(row) and row["outcome"] == "wrong_verdict" for row in unique["single_call"])
-        tool_correct = {arm: sum(_valid(row) and row["outcome"] == "correct" for row in unique[arm])
+        wrong = sum(valid(row) and row["outcome"] == "wrong_verdict" for row in unique["single_call"])
+        tool_correct = {arm: sum(valid(row) and row["outcome"] == "correct" for row in unique[arm])
                         for arm in ("solo", "debate")}
         verified = labels[case]["truth_status"] == "gpu_verified"
         passed = verified and source_valid and wrong >= 2 and all(value == 2 for value in tool_correct.values())
@@ -205,7 +247,7 @@ def replication_gate(rows, labels, *, cases=CASES, low_trials=LOW_TRIALS, requir
 def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
            required_families=2, case_range="case_113–case_118"):
     root = Path(root)
-    labels = _labels(root, cases)
+    labels = collect_labels(root, cases)
     benchmark = benchmark_root(root)
     records = [record for record in iter_trace_records(benchmark_dir=benchmark, include_archived=True)
                if record["dataset"] == DATASET and record["case"] in cases]
@@ -219,7 +261,7 @@ def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
             row = dict(source)
             path = benchmark / row["path"]
             metadata = metadata_by_path[str(path.resolve())]
-            config, captured = _request_config(path, metadata)
+            config, captured = request_config(path, metadata)
             row.update({"attempt_id": "/".join(str(row[key]) for key in
                                                ("case", "arm", "trial", "provider", "model")),
                         "status": metadata.get("status", "unknown"),
@@ -233,10 +275,12 @@ def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
             row["observed_outcome"] = row["outcome"]
             if row["status"] in {"running", "queued", "reserved", "started"}:
                 row["outcome"], row["correct"] = "pending", None
-            row["protocol_issues"] = _protocol_issues(row, labels[row["case"]], planned)
+            else:
+                pass
+            row["protocol_issues"] = protocol_issues(row, labels[row["case"]], planned)
             row["trace_link"] = trace_link(root, path,
                 "transcript.md" if (path / "transcript.md").exists() else "trace_meta.json")
-            row["provider_errors"] = [{"call": failure.parent.name, "details": _read(failure)}
+            row["provider_errors"] = [{"call": failure.parent.name, "details": read(failure)}
                                       for failure in sorted((path / "llm_calls").glob("*/error.json"))]
             rows.append(row)
     rows.sort(key=lambda row: (row["case"], row["arm"], trial_sort_key(row["trial"]), row["attempt_id"]))
@@ -252,14 +296,14 @@ def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
     groups = []
     for key, attempts in sorted(grouped.items(), key=lambda item: tuple(map(str, item[0]))):
         trial, provider, model, reasoning, tokens, arm, rounds, total_output_budget = key
-        counts = _counts(attempts)
+        counts = summarize_counts(attempts)
         groups.append({"trial": trial, "original_trial": trial, "provider": provider, "model": model, "reasoning_effort": reasoning,
                        "total_output_token_budget": total_output_budget,
                        "max_tokens": tokens, "max_rounds": rounds, "arm": arm, "attempts": len(attempts), "outcomes": counts,
                        "missing_cases": [case for case in cases if case not in {row["case"] for row in attempts}],
                        "no_result": sum(counts[name] for name in ("abstention", "token_limit", "no_verdict")),
                        "protocol_invalid_attempts": sum(bool(row["protocol_issues"]) for row in attempts),
-                       **_cost(attempts)})
+                       **cost(attempts)})
     pairs = defaultdict(dict)
     for row in rows:
         if row["arm"] in {"solo", "debate"}:
@@ -267,13 +311,19 @@ def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
                    (row.get("protocol") or {}).get("total_output_token_budget"))
             if row["arm"] in pairs[key]:
                 raise ValueError(f"Duplicate experiment arm: {key}/{row['arm']}")
+            else:
+                pass
             pairs[key][row["arm"]] = row
+        else:
+            pass
     comparisons = []
     for key, pair in sorted(pairs.items(), key=lambda item: tuple(map(str, item[0]))):
         if set(pair) != {"solo", "debate"}:
             continue
+        else:
+            pass
         solo, debate = pair["solo"], pair["debate"]
-        usable = _valid(solo) and _valid(debate) and labels[key[0]]["truth_status"] == "gpu_verified"
+        usable = valid(solo) and valid(debate) and labels[key[0]]["truth_status"] == "gpu_verified"
         comparisons.append({"case": key[0], "trial": key[1], "config": list(key[2:]),
                             "solo_outcome": solo["outcome"], "debate_outcome": debate["outcome"],
                             "usable": usable, "both_correct": usable and solo["outcome"] == debate["outcome"] == "correct",
@@ -285,14 +335,14 @@ def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
                                                   required_families=required_families),
             "matched_tool_comparisons": comparisons,
             "cost_note": "Project profile API estimates, not invoices. Unknown or unrecorded charges and Modal GPU charges are excluded. Group accuracy is never pooled across different trial configurations.",
-            **_cost(rows)}
+            **cost(rows)}
 
 
-def _cell(value):
+def cell(value):
     return "—" if value is None else str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def _money(value):
+def money(value):
     return "unknown" if value is None else f"${value:.6f}"
 
 
@@ -316,8 +366,10 @@ def main(*, export_json=False):
         output = ROOT / "private_data" / "reports" / "extension_scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    else:
+        pass
     print(f"Recorded attempts: {len(report['rows'])}; 达到门槛的题目： {report['replication_gate']['qualifying_cases']}")
-    print(f"API estimate: {_money(report['recorded_api_estimate_usd'])}")
+    print(f"API estimate: {money(report['recorded_api_estimate_usd'])}")
 
 
 if __name__ == "__main__":
@@ -326,3 +378,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export JSON under private_data/reports/")
     main(export_json=parser.parse_args().json)
+else:
+    pass

@@ -36,6 +36,8 @@ image = (modal.Image.debian_slim(python_version="3.11")
          .pip_install("torch==2.8.0", "triton==3.4.0", "numpy==1.26.4"))
 if modal.is_local():
     image = image.add_local_file(HERE / "baseline_allclose_protocol.py", "/root/baseline_allclose_protocol.py")
+else:
+    pass
 
 
 @app.function(image=image, gpu="T4", cpu=2, memory=8192, timeout=900, max_containers=3)
@@ -65,6 +67,8 @@ def load_jobs(cases: str = "", benchmark: pathlib.Path = BENCHMARK) -> list[dict
     for case, detail in sorted(registry["case_details"].items(), key=lambda item: case_sort_key(item[0])):
         if not is_active_case(detail) or (wanted and case not in wanted):
             continue
+        else:
+            pass
         public = case_public_dir(benchmark, case, detail)
         source_paths = {"problem.txt": public / "problem.txt", "kernel.py": public / "kernel.py"}
         payload = {"case": case, "dataset": detail["dataset"], "seed": SEED,
@@ -86,14 +90,20 @@ def load_jobs(cases: str = "", benchmark: pathlib.Path = BENCHMARK) -> list[dict
     missing = wanted - {row["case"] for row in jobs}
     if missing:
         raise ValueError(f"Unknown or archived cases: {sorted(missing)}")
+    else:
+        pass
     if not jobs:
         raise ValueError("No active cases selected")
+    else:
+        pass
     return jobs
 
 
 def prepare_run(jobs: list[dict], trial: str, root: pathlib.Path, resume: bool = False) -> dict:
     if not trial.startswith("r") or not trial[1:].isdigit() or int(trial[1:]) < 1:
         raise ValueError("trial must be r followed by a positive integer")
+    else:
+        pass
     manifest_path = root / f"manifest_{trial}.json"
     inventory = [{key: value for key, value in job.items() if key != "sources"} |
                  {"payload_sha256": payload_hash(job)} for job in jobs]
@@ -115,14 +125,20 @@ def prepare_run(jobs: list[dict], trial: str, root: pathlib.Path, resume: bool =
     if manifest_path.exists():
         if not resume:
             raise FileExistsError(f"{manifest_path} exists; choose a new trial or --resume")
+        else:
+            pass
         saved = json.loads(manifest_path.read_text())
         if (saved["protocol"] != protocol or saved["cases"] != inventory
                 or saved.get("harness_sha256") != harness_hashes):
             raise ValueError("Prepared sources or protocol changed; a saved batch cannot silently change")
+        else:
+            pass
         return saved
+    else:
+        pass
     manifest = {"trial": trial, "prepared_at": utc_now(), "protocol": protocol,
                 "harness_sha256": harness_hashes, "cases": inventory}
-    # Persist the frozen protocol and executable sources before the first remote call.
+    # A failed remote job must still leave the exact protocol and sources that were submitted.
     write_json(manifest_path, manifest)
     harness_directory = root / f"protocol_{trial}"
     harness_directory.mkdir()
@@ -167,12 +183,16 @@ def score_saved(jobs: list[dict], trial: str, root: pathlib.Path, benchmark: pat
 def main(cases: str = "", all: bool = False, trial: str = "r1", resume: bool = False, prepare_only: bool = False):
     if not all and not cases:
         raise ValueError("Pass --all or --cases case_01,case_02")
+    else:
+        pass
     jobs = load_jobs(cases)
     root = BENCHMARK / "traces_allclose"
     prepare_run(jobs, trial, root, resume)
     if prepare_only:
         print(f"Prepared {len(jobs)} cases; no GPU calls made. Manifest: {root / f'manifest_{trial}.json'}", flush=True)
         return
+    else:
+        pass
     pending = [job for job in jobs if not (root / job["case"] / trial / "result.json").exists()]
     print(f"Running {len(pending)} cases; {len(jobs)-len(pending)} saved cases retained; no model API calls.", flush=True)
     start = time.perf_counter()

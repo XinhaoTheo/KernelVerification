@@ -71,22 +71,28 @@ def record_description_update_schema() -> dict[str, JsonValue]:
 def request_description(context: ToolContext, args: dict[str, JsonValue]) -> dict[str, JsonValue]:
     if context.current_role == Role.DESCRIBER.value:
         raise ValueError("Describer cannot request another description task")
-    _enforce_request_limits(context)
+    else:
+        pass
+    enforce_request_limits(context)
 
     reason_kind = str(args["reason_kind"]).strip()
     if reason_kind not in _REASON_KINDS:
         raise ValueError(f"invalid reason_kind: {reason_kind}")
+    else:
+        pass
     question = str(args["question"]).strip()
     if not question:
         raise ValueError("question must be non-empty")
+    else:
+        pass
 
     task = DescriptionTask(
         id=f"d{len(context.state.description_tasks) + 1}",
         reason_kind=reason_kind,
         question=question,
         requested_by=context.current_role or "unknown",
-        related_claims=_string_list(args.get("related_claims"), field="related_claims"),
-        source_refs=_string_list(args.get("source_refs"), field="source_refs"),
+        related_claims=string_list(args.get("related_claims"), field="related_claims"),
+        source_refs=string_list(args.get("source_refs"), field="source_refs"),
         request_turn=context.current_turn,
     )
     context.state.description_tasks.append(task)
@@ -96,17 +102,21 @@ def request_description(context: ToolContext, args: dict[str, JsonValue]) -> dic
 def record_description_update(context: ToolContext, args: dict[str, JsonValue]) -> dict[str, JsonValue]:
     if context.current_role != Role.DESCRIBER.value:
         raise ValueError("record_description_update can only be called by the describer")
+    else:
+        pass
 
     summary = str(args["summary"]).strip()
     if not summary:
         raise ValueError("summary must be non-empty")
+    else:
+        pass
 
-    task_ids = _resolved_task_ids(args)
-    field_values = {field: _string_list(args.get(field), field=field) for field in _MODEL_FIELDS}
-    impact_on_claims = _string_list(args.get("impact_on_claims"), field="impact_on_claims")
+    task_ids = resolved_task_ids(args)
+    field_values = {field: string_list(args.get(field), field=field) for field in _MODEL_FIELDS}
+    impact_on_claims = string_list(args.get("impact_on_claims"), field="impact_on_claims")
 
     for field, values in field_values.items():
-        _append_new(getattr(context.state.description_model, field), values)
+        append_new(getattr(context.state.description_model, field), values)
 
     update = DescriptionUpdate(
         id=f"du{len(context.state.description_updates) + 1}",
@@ -118,14 +128,14 @@ def record_description_update(context: ToolContext, args: dict[str, JsonValue]) 
         scope_notes=field_values["scope_notes"],
         open_questions=field_values["open_questions"],
         impact_on_claims=impact_on_claims,
-        created_by=context.current_role or Role.DESCRIBER.value,
+        created_by=context.current_role,
         turn=context.current_turn,
     )
     context.state.description_updates.append(update)
 
     resolved_tasks = []
     for task_id in task_ids:
-        task = _get_description_task(context, task_id)
+        task = get_description_task(context, task_id)
         task.status = DescriptionTaskStatus.RESOLVED
         task.response_summary = summary
         task.resolved_at = utc_now_iso()
@@ -139,68 +149,88 @@ def record_description_update(context: ToolContext, args: dict[str, JsonValue]) 
     }
 
 
-def _resolved_task_ids(args: dict[str, JsonValue]) -> list[str]:
+def resolved_task_ids(args: dict[str, JsonValue]) -> list[str]:
     ids = []
     task_id = args.get("task_id")
     if task_id is not None and str(task_id).strip():
         ids.append(str(task_id).strip())
-    ids.extend(_string_list(args.get("resolved_task_ids"), field="resolved_task_ids"))
+    else:
+        pass
+    ids.extend(string_list(args.get("resolved_task_ids"), field="resolved_task_ids"))
     deduped = []
     for item in ids:
         if item not in deduped:
             deduped.append(item)
+        else:
+            pass
     return deduped
 
 
-def _get_description_task(context: ToolContext, task_id: str) -> DescriptionTask:
+def get_description_task(context: ToolContext, task_id: str) -> DescriptionTask:
     for task in context.state.description_tasks:
         if task.id == task_id:
             return task
+        else:
+            pass
     raise ValueError(f"unknown description task id: {task_id}")
 
 
-def _string_list(value: JsonValue | None, *, field: str) -> list[str]:
+def string_list(value: JsonValue | None, *, field: str) -> list[str]:
     if value is None:
         return []
+    else:
+        pass
     if isinstance(value, str):
-        # A bare string is unambiguous: it is one entry. The Describer sent prose
-        # here on its first record_description_update in every debate run
-        # captured -- three for three -- and lost a whole turn to the rejection
-        # before resending the same content wrapped in a list. Nothing is gained
-        # by refusing input whose meaning is not in doubt.
+        # A bare string is one description entry, not a sequence of characters.
         cleaned = value.strip()
         return [cleaned] if cleaned else []
+    else:
+        pass
     if not isinstance(value, list):
         raise ValueError(f"{field} must be a list of strings")
+    else:
+        pass
     result = []
     for index, item in enumerate(value):
         if not isinstance(item, str):
             raise ValueError(f"{field}[{index}] must be a string")
+        else:
+            pass
         cleaned = item.strip()
         if cleaned:
             result.append(cleaned)
+        else:
+            pass
     return result
 
 
-def _append_new(target: list[str], values: list[str]) -> None:
+def append_new(target: list[str], values: list[str]) -> None:
     for value in values:
         if value not in target:
             target.append(value)
+        else:
+            pass
 
 
-def _enforce_request_limits(context: ToolContext) -> None:
+def enforce_request_limits(context: ToolContext) -> None:
     if context.current_turn_tool_counts.get("request_description", 0) > _MAX_DESCRIPTION_REQUESTS_PER_TURN:
         raise ValueError(f"at most {_MAX_DESCRIPTION_REQUESTS_PER_TURN} description requests are allowed per turn")
+    else:
+        pass
     if len(context.state.description_tasks) >= _MAX_TOTAL_DESCRIPTION_TASKS:
         raise ValueError(f"at most {_MAX_TOTAL_DESCRIPTION_TASKS} description tasks are allowed per run")
+    else:
+        pass
     open_count = sum(
         1
         for task in context.state.description_tasks
-        if _status_value(task.status) == DescriptionTaskStatus.OPEN.value
+        if status_value(task.status) == DescriptionTaskStatus.OPEN.value
     )
     if open_count >= _MAX_OPEN_DESCRIPTION_TASKS:
         raise ValueError(f"at most {_MAX_OPEN_DESCRIPTION_TASKS} description tasks may be open at once")
+    else:
+        pass
 
 
-def _status_value(status: DescriptionTaskStatus | str) -> str:
+def status_value(status: DescriptionTaskStatus | str) -> str:
     return status.value if isinstance(status, DescriptionTaskStatus) else str(status)

@@ -15,8 +15,6 @@ class Role(str, Enum):
     SKEPTIC = "skeptic"
     EXPERIMENTER = "experimenter"
     JUDGE = "judge"
-    # Ablation role: one agent holding the union of the working roles' tools,
-    # so "execution + iteration" can be measured without the adversarial structure.
     SOLO = "solo"
     ORCHESTRATOR = "orchestrator"
     TOOL = "tool"
@@ -78,7 +76,7 @@ class Turn:
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
-            "role": _enum_value(self.role),
+            "role": enum_value(self.role),
             "round": self.round,
             "text": self.text,
             "tool_calls": [call.to_dict() for call in self.tool_calls],
@@ -101,7 +99,7 @@ class ToolEvent:
             "id": self.id,
             "tool": self.tool,
             "args": self.args,
-            "status": _enum_value(self.status),
+            "status": enum_value(self.status),
             "output": self.output,
             "created_at": self.created_at,
         }
@@ -122,6 +120,8 @@ class ArtifactRef:
         }
         if self.sha256 is not None:
             data["sha256"] = self.sha256
+        else:
+            pass
         return data
 
 
@@ -163,8 +163,8 @@ class DescriptionTask:
             "id": self.id,
             "reason_kind": self.reason_kind,
             "question": self.question,
-            "requested_by": _enum_value(self.requested_by),
-            "status": _enum_value(self.status),
+            "requested_by": enum_value(self.requested_by),
+            "status": enum_value(self.status),
             "related_claims": list(self.related_claims),
             "source_refs": list(self.source_refs),
             "request_turn": self.request_turn,
@@ -201,7 +201,7 @@ class DescriptionUpdate:
             "scope_notes": list(self.scope_notes),
             "open_questions": list(self.open_questions),
             "impact_on_claims": list(self.impact_on_claims),
-            "created_by": _enum_value(self.created_by),
+            "created_by": enum_value(self.created_by),
             "turn": self.turn,
             "created_at": self.created_at,
         }
@@ -221,10 +221,10 @@ class Evidence:
     def to_dict(self) -> dict[str, JsonValue]:
         return {
             "id": self.id,
-            "kind": _enum_value(self.kind),
+            "kind": enum_value(self.kind),
             "tool_event_id": self.tool_event_id,
             "summary": self.summary,
-            "supports": _enum_value(self.supports),
+            "supports": enum_value(self.supports),
             "data": self.data,
             "artifacts": [artifact.to_dict() for artifact in self.artifacts],
             "created_at": self.created_at,
@@ -250,9 +250,9 @@ class Claim:
             "id": self.id,
             "statement": self.statement,
             "rationale": self.rationale,
-            "status": _enum_value(self.status),
-            "raised_by": _enum_value(self.raised_by),
-            "scope": _enum_value(self.scope),
+            "status": enum_value(self.status),
+            "raised_by": enum_value(self.raised_by),
+            "scope": enum_value(self.scope),
             "scope_rationale": self.scope_rationale,
             "scope_evidence": self.scope_evidence,
             "evidence": [evidence.to_dict() for evidence in self.evidence],
@@ -293,5 +293,5 @@ class RunState:
         })
 
 
-def _enum_value(value: Enum | str) -> str:
+def enum_value(value: Enum | str) -> str:
     return value.value if isinstance(value, Enum) else value

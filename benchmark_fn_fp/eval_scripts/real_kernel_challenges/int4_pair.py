@@ -102,6 +102,8 @@ def arrays(plan):
     g_idx = (np.arange(k)//gs).astype(np.int32)
     if plan["groups"] == "reversed": g_idx = g_idx[::-1].copy()
     elif plan["groups"] == "shuffled": g_idx = rng.permutation(g_idx)
+    else:
+        pass
     x = rng.uniform(-.5,.5,(m,k)).astype(np.float16)
     codes = rng.integers(0,16,(k,n),dtype=np.int32)
     zeros = rng.integers(1,17,(groups,n),dtype=np.int32)
@@ -137,6 +139,8 @@ def arrays(plan):
         codes = ((3*np.arange(k)[:,None]+np.arange(n)[None,:])%16).astype(np.int32)
         zeros = ((np.arange(groups)[:,None]+5*np.arange(n)[None,:])%16+1).astype(np.int32)
         scales = np.power(2.,-5-(np.arange(groups)[:,None]+np.arange(n)[None,:])%4).astype(np.float16)
+    else:
+        pass
     tail = plan.get("tail_bits",0x98765432)
     return x,pack_rows(codes,tail),scales,pack_zeros(zeros,tail),g_idx,gs
 
@@ -172,8 +176,7 @@ def layout_audit():
             mismatches += mutated[slot] != canonical
             slots.append(slot)
     assert sorted(slots) == list(range(1024)) and mismatches > 0
-    # Verify canonical code packing for every code, both packing axes, all
-    # eight nibble lanes and signed int32 high-bit patterns.
+    # Every nibble lane and signed high-bit pattern can affect unpacking independently.
     count = 0
     for code in range(16):
         codes = np.full((8,8),code,np.int32)
@@ -183,7 +186,11 @@ def layout_audit():
         decoded = decode_canonical(qw,np.full((1,8),1/32,np.float16),qz,np.zeros(8,np.int32))
         assert np.array_equal(decoded,np.full((8,8),(2*code-16)/32,np.float16))
         if code >= 8: assert (qw<0).all()
+        else:
+            pass
         if 15-code >= 8: assert (qz<0).all()
+        else:
+            pass
         count += 64
     return {"passed":True,"tile_coordinates_checked":1024,
             "consumer_slots_bijective":True,"inverse_interleave_mismatches":int(mismatches),
@@ -192,7 +199,7 @@ def layout_audit():
             "scope":"integer layout and independent canonical encode/decode checks; does not prove floating point or all runtime behavior"}
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = case_root/name/"kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node,ast.FunctionDef)
@@ -202,16 +209,16 @@ def _public_cpu(case_root, name):
     return namespace
 
 
-def _host(values):
+def copy_to_host(values):
     return tuple(torch.from_numpy(value.copy()) for value in values[:-1])+(values[-1],)
 
 
 def cpu_audit(case_root:Path):
-    public = _public_cpu(case_root,"case_47")
+    public = public_cpu(case_root,"case_47")
     rows = []
     for plan in plans():
         values = arrays(plan)
-        host = _host(values)
+        host = copy_to_host(values)
         public["validate_inputs"](*host,require_cuda=False)
         target = independent_reference(values)
         direct = np.einsum("ik,kn->in",values[0].astype(np.float64),
@@ -229,7 +236,7 @@ def cpu_audit(case_root:Path):
     for kind in ("x_bound","x_nan","scale_zero","scale_bound","scale_nan","gidx_range",
                  "gidx_counts","group_size","bool_group_size","qweight_dtype","grad",
                  "negative_view","inference_tensor","overlap","noncontiguous"):
-        host=list(_host(arrays(dict(m=3,k=17,n=17,group_size=16,style="random",groups="ordered",seed=513))))
+        host=list(copy_to_host(arrays(dict(m=3,k=17,n=17,group_size=16,style="random",groups="ordered",seed=513))))
         if kind=="x_bound": host[0][0,0]=1
         elif kind=="x_nan": host[0][0,0]=float("nan")
         elif kind=="scale_zero": host[2][0,0]=0
@@ -246,6 +253,8 @@ def cpu_audit(case_root:Path):
             with torch.inference_mode(): host[0]=host[0].clone()
         elif kind=="overlap": host[3]=host[1].flatten()[:host[3].numel()].reshape(host[3].shape)
         elif kind=="noncontiguous": host[0]=host[0].T.contiguous().T
+        else:
+            pass
         try: public["validate_inputs"](*host,require_cuda=False)
         except ValueError as exc: invalid.append({"kind":kind,"rejected":True,"reason":str(exc)})
         else: raise AssertionError(f"Public input validator accepted {kind}")
@@ -255,7 +264,7 @@ def cpu_audit(case_root:Path):
             "method":"Python uint32 nibble decode and explicit H16 dequantization, serial FP64 outer products, independent NumPy einsum and public FP64 reference; no candidate repacking or grouped gather is used in the oracle."}
 
 
-def _load(case_root,name):
+def load_pointer(case_root,name):
     modname="int4_qualification_"+name
     spec=importlib.util.spec_from_file_location(modname,case_root/name/"kernel.py")
     module=importlib.util.module_from_spec(spec)
@@ -268,7 +277,7 @@ def validate(case_root:Path):
     cpu=cpu_audit(case_root)
     cases={}
     for name,expected in EXPECTED.items():
-        module=_load(case_root,name)
+        module=load_pointer(case_root,name)
         records=[]
         tail_outputs=[]
         for plan in plans():
@@ -282,6 +291,8 @@ def validate(case_root:Path):
                     view=base[5:5+tensor.numel()].reshape(tensor.shape)
                     view.copy_(tensor)
                     tensor=view
+                else:
+                    pass
                 tensors.append(tensor)
             gpu=tuple(tensors)+(values[-1],)
             legality=module.validate_inputs(*gpu)
@@ -307,10 +318,14 @@ def validate(case_root:Path):
                 witness={"index":list(map(int,index)),"actual":float(array[index]),
                          "reference":float(target[index]),"absolute_error":float(delta[index]),
                          "allowed_error":float(ATOL+RTOL*abs(target[index])),"ratio":float(ratios[index])}
+            else:
+                pass
             records.append(dict(plan,legal=bool(legality.get("valid",True)),passed=bool(valid_type and finite and preserved and fresh and ratio<=1),
                 max_error_ratio=ratio,max_abs_error=float(np.max(delta)),finite=finite,
                 inputs_preserved=preserved,shape_dtype_valid=bool(valid_type),output_fresh=bool(fresh),witness=witness))
             if plan.get("seed")==412:tail_outputs.append(array.copy())
+            else:
+                pass
         tails_equal=len(tail_outputs)==2 and np.array_equal(*tail_outputs)
         failures=[r for r in records if not r["passed"]]
         cases[name]={"ground_truth":expected,"qualification_passed":bool(failures) if expected=="reject" else not failures and tails_equal,

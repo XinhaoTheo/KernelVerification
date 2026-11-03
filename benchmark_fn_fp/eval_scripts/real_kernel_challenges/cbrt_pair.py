@@ -84,6 +84,8 @@ def compare(observed, bits, relative_tolerance=RTOL):
             "relative_error_upper_bound": float(worst[index]),
             "allowed_relative_error": relative_tolerance,
         }
+    else:
+        pass
     maximum = float(np.max(worst))
     return {
         "numeric_passed": bool(finite.all() and not failing.any() and not ambiguous.any()),
@@ -127,6 +129,8 @@ def arrays(plan):
             bits = bits[::-1].copy()
         elif style.endswith("shuffle"):
             rng.shuffle(bits)
+        else:
+            pass
     elif style == "boundary_bits":
         positive = [0, 1, 2, 0x03FF, 0x0400, 0x0401, 0x2FFF, 0x3000, 0x3001,
                     0x37FF, 0x3800, 0x3801, 0x3BFF, 0x3C00, 0x3C01, 0x3FFF,
@@ -182,7 +186,7 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, label in EXPECTED.items():
-        module = core._load(case_root, name, "cbrt")
+        module = core.load_pointer(case_root, name, "cbrt")
         records = []
         for plan in plans():
             bits, offset = arrays(plan).view(np.uint16), int(plan["offset"])

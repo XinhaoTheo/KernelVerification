@@ -29,6 +29,8 @@ def archive(members):
             info.type = kind
             if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
                 info.linkname = "../../outside"
+            else:
+                pass
             info.size = len(content) if kind == tarfile.REGTYPE else 0
             handle.addfile(info, io.BytesIO(content) if info.isfile() else None)
     return output.getvalue()
@@ -68,7 +70,7 @@ def test_next_numeric_trial_uses_all_selected_slots_without_overwriting(benchmar
 def test_default_trial_collision_cannot_merge_concurrent_payloads(benchmark, monkeypatch):
     first = traces.write_trace("case_01", "solo", traces_dir="traces_glm", files={"run.json": "first"})
     before = snapshot(first)
-    # Simulate another writer reserving r1 after this writer selected its ID.
+    # Concurrent writers must not claim the same trial directory.
     monkeypatch.setattr(traces, "next_trial_id", lambda *args, **kwargs: "r1")
     with pytest.raises(FileExistsError):
         traces.write_trace("case_01", "solo", traces_dir="traces_glm", files={"other.json": "second"})
@@ -100,7 +102,7 @@ def test_archive_roundtrip_preserves_binary_probes_and_raw_calls(benchmark, tmp_
     assert meta["status"] == "completed"
     assert meta["provider"] == "fireworks"
     assert meta["model"] == "accounts/fireworks/models/glm-5p3"
-    # Importing an identical payload again is safe and preserves bytes.
+
     before = snapshot(dest)
     traces.write_trace("case_a", "solo", traces_dir="traces_glm", trial="roundtrip",
         tar=traces.pack_run_dir(source))

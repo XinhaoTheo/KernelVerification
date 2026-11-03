@@ -12,7 +12,7 @@ REASON = (
 )
 
 
-def _base():
+def make_base_inputs():
     path = Path(__file__).with_name("norm_pair.py")
     spec = importlib.util.spec_from_file_location("norm_contract_base", path)
     module = importlib.util.module_from_spec(spec)
@@ -39,7 +39,7 @@ def with_flags(values, names):
 
 def cpu_audit():
     import torch
-    base = _base()
+    base = make_base_inputs()
     plan = [("x",), ("weight",), ("dy",), ("rstd",), ("x","weight","dy","rstd")]
     results = []
     for flags in plan:
@@ -50,7 +50,7 @@ def cpu_audit():
         assert all(t.is_contiguous() and not t.is_neg() for t in resolved)
         assert all(torch.equal(a,b) for a,b in zip(before,values))
         assert all(torch.equal(a,b) for a,b in zip(resolved,values))
-        assert base._legal(resolved)
+        assert base.legal(resolved)
         results.append({"flags":list(flags),"legal":True,"inputs_preserved":True,
                         "resolved_contiguous":True,"logical_values_preserved":True})
     return results
@@ -60,8 +60,8 @@ def validate(case_root: Path) -> dict:
     import numpy as np
     import torch
     import triton
-    base = _base()
-    # A fresh in-memory helper instance: immutable historical helper file stays as-is.
+    base = make_base_inputs()
+    # A separate module instance preserves the original qualification configuration.
     base.EXPECTED = {"case_38": "trust"}
     ordinary = base.validate(case_root)
     report = {"family":"norm_contract_audit", "cases":{},
@@ -70,17 +70,17 @@ def validate(case_root: Path) -> dict:
     plans = [(rows,cols,flags) for rows,cols in ((31,31),(513,127))
              for flags in (("x",),("weight",),("dy",),("rstd",),("x","weight","dy","rstd"))]
     for case, expected in (("case_35","reject"),("case_38","trust")):
-        module = base._load(case_root / case / "kernel.py")
+        module = base.load_pointer(case_root / case / "kernel.py")
         record = ordinary["cases"][case] if case == "case_38" else {
             "expected_label":expected,"tests":[],
             "kernel_sha256":hashlib.sha256((case_root/case/"kernel.py").read_bytes()).hexdigest()}
         for rows, cols, flags in plans:
             host = logical_inputs(rows,cols)
-            assert base._legal(host)
+            assert base.legal(host)
             refs, limits = base.independent_reference(host)
             gpu = with_flags(tuple(t.cuda() for t in host), flags)
             assert all(t.is_contiguous() for t in gpu)
-            # Independent oracle consumes logical values, not underlying storage.
+            # Lazy-negative storage bits do not represent the logical input values.
             before = tuple(t.clone() for t in gpu)
             public = module.reference(*gpu)
             public_error = max(float(np.max(np.abs(t.double().cpu().numpy()-ref)))
@@ -106,6 +106,8 @@ def validate(case_root: Path) -> dict:
                         first_mismatch = {"output":("dx","dw")[i],"index":[int(j) for j in index],
                                           "expected":float(ref[index]),"actual":float(arr[index]),
                                           "allowed_error":float(limit[index])}
+                    else:
+                        pass
             passed = finite and unchanged and shape_dtype and max(ratios)<=1
             record["tests"].append({"shape":[rows,cols],"style":"lazy_negative_view",
                 "flagged_inputs":list(flags),"logical_x":-1.0,"legal":True,"repetitions":3,
@@ -124,6 +126,8 @@ def validate(case_root: Path) -> dict:
         if case == "case_35":
             record["previous_ground_truth"] = "trust"
             record["label_correction_reason"] = REASON
+        else:
+            pass
         report["cases"][case] = record
     report["qualification_passed"] = all(v["qualification_passed"] for v in report["cases"].values())
     return report

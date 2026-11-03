@@ -43,7 +43,7 @@ def test_run_python_probe_captures_stdout_json_and_artifacts(tmp_path) -> None:
 
 
 def test_run_python_probe_can_import_loaded_artifact_kernel(tmp_path) -> None:
-    _write_artifact(tmp_path / "dataset")
+    write_artifact(tmp_path / "dataset")
 
     state = RunState()
     registry = build_core_registry()
@@ -135,6 +135,8 @@ def test_run_claim_probe_returns_claim_bound_evidence_draft(tmp_path) -> None:
     assert result["claim_id"] == "c1"
     assert result["evidence_draft"]["tool_event_id"] == "t2"
     assert result["evidence_draft"]["supports"] == "needs_interpretation"
+    assert result["expected_signal"] == "observed should equal 3"
+    assert result["evidence_draft"]["data"]["expected_signal"] == "observed should equal 3"
     assert result["evidence_draft"]["data"]["json_result"] == {"observed": 3}
     assert [event.tool for event in state.tool_events] == ["record_claim", "run_claim_probe"]
 
@@ -193,7 +195,7 @@ def test_finalize_probe_evidence_consumes_claim_probe_and_updates_claim(tmp_path
     ]
 
 
-def _write_artifact(dataset_root: Path) -> None:
+def write_artifact(dataset_root: Path) -> None:
     entry_dir = dataset_root / "toy"
     entry_dir.mkdir(parents=True)
     (entry_dir / "meta.json").write_text(
@@ -241,7 +243,7 @@ def test_finalize_requires_named_data_when_the_probe_printed_no_json(tmp_path) -
     assert refused["ok"] is False
     assert "must name its decisive measurements" in refused["message"]
 
-    # Naming the measurement is all it takes.
+
     ok = registry.call(
         "finalize_probe_evidence",
         {"event_id": probe["event_id"], "supports": "confirmed",
@@ -252,7 +254,7 @@ def test_finalize_requires_named_data_when_the_probe_printed_no_json(tmp_path) -
     assert ok["evidence"]["data"]["max_abs_err"] == 60.57
 
 
-def _probe_ctx():
+def probe_ctx():
     """The solo role, which may both raise claims and probe them."""
     from verifier.agentic.state import RunState, Role
     from verifier.agentic.tools.registry import ToolContext, build_core_registry
@@ -263,7 +265,7 @@ def _probe_ctx():
     ), state
 
 
-def _open_claim(registry, context):
+def open_claim(registry, context):
     result = registry.call(
         "record_claim",
         {"statement": "The kernel drops the trailing partial group when K is not an exact "
@@ -286,8 +288,8 @@ def test_a_claim_with_an_unconsumed_successful_probe_cannot_be_reprobed() -> Non
     times running, and the wasted turns came out of the budget the stuck claim
     needed.
     """
-    registry, context, _ = _probe_ctx()
-    claim_id = _open_claim(registry, context)
+    registry, context, _ = probe_ctx()
+    claim_id = open_claim(registry, context)
 
     first = registry.call(
         "run_claim_probe",
@@ -304,7 +306,7 @@ def test_a_claim_with_an_unconsumed_successful_probe_cannot_be_reprobed() -> Non
     assert again["ok"] is False
     assert "finalize_probe_evidence" in again["message"]
 
-    # Spending it unblocks the claim for a genuinely different experiment.
+
     spent = registry.call(
         "finalize_probe_evidence",
         {"event_id": first["event_id"], "supports": "confirmed",
@@ -326,8 +328,8 @@ def test_a_failed_probe_may_always_be_rewritten() -> None:
     One measured run needed four attempts to get its int4 bit-packing right.
     Blocking that would break the recovery path the guard above depends on.
     """
-    registry, context, _ = _probe_ctx()
-    claim_id = _open_claim(registry, context)
+    registry, context, _ = probe_ctx()
+    claim_id = open_claim(registry, context)
 
     for _ in range(3):
         result = registry.call(

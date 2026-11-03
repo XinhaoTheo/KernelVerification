@@ -26,9 +26,6 @@ import pathlib
 REPO = pathlib.Path(__file__).resolve().parents[3]
 OUT = REPO / "benchmark_fn_fp" / "triton"
 
-# ==========================================================================
-# fn13 -- FN4: paged KV gather through a block table
-# ==========================================================================
 PAGED_KERNEL = '''
 import torch
 import triton
@@ -138,9 +135,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# ==========================================================================
-# fn14 -- FN7: LayerNorm, eps added outside the square root
-# ==========================================================================
 LN_KERNEL = '''
 import torch
 import triton
@@ -248,9 +242,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# ==========================================================================
-# fn15 -- FN6: repeated INT8 requantization drifts over many steps
-# ==========================================================================
 REQUANT_KERNEL = '''
 import torch
 import triton
@@ -335,9 +326,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# ==========================================================================
-# fp7 -- FP2: packed QKV layout convention
-# ==========================================================================
 QKV_KERNEL = '''
 import torch
 import triton
@@ -437,9 +425,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# ==========================================================================
-# fp8 -- FP3: split-K accumulation order
-# ==========================================================================
 SPLITK_KERNEL = '''
 import torch
 import triton
@@ -523,9 +508,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# ==========================================================================
-# fp9 -- FP6: cosine similarity where both vectors are near zero
-# ==========================================================================
 COSINE_KERNEL = '''
 import torch
 import triton
@@ -688,3 +670,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+else:
+    pass

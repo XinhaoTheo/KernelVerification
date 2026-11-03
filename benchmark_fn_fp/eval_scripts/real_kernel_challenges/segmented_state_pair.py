@@ -68,13 +68,21 @@ def arrays(plan):
         for boundary in boundaries:
             if 0 < boundary < length:
                 labels[batch, boundary:] += 1
+            else:
+                pass
         if pattern == "gaps":
             labels[batch] *= 3
+        else:
+            pass
     style = plan["style"]
     if style in {"high", "isolation", "alternating"}:
         decay.fill(.96875)
+    else:
+        pass
     if style == "low":
         decay.fill(.5)
+    else:
+        pass
     if style == "high":
         u.fill(1)
         initial.fill(1)
@@ -83,6 +91,8 @@ def arrays(plan):
         initial.fill(0)
     elif style == "alternating":
         u[:] = np.where(np.arange(length)[None, :, None, None] % 2, -1., 1.)
+    else:
+        pass
     return u, decay, labels, initial, chunk
 
 
@@ -94,6 +104,8 @@ def independent_reference(values):
     for t in range(length):
         if t:
             state[labels[:, t] != labels[:, t-1]] = 0
+        else:
+            pass
         state = decay[:, t, :, None].astype(np.float64) * state + u[:, t].astype(np.float64)
         output[:, t] = state
     return output, state.copy()
@@ -115,6 +127,8 @@ def independent_by_segments(values):
                     weight *= decay[batch, s]
                 if start == 0:
                     total += weight[:, None] * initial[batch]
+                else:
+                    pass
                 result[batch, t] = total
     return result, result[:, -1].copy()
 
@@ -134,6 +148,8 @@ def chunk_decomposition(values, use_start_label=False):
         for t in range(c * chunk, min((c+1) * chunk, length)):
             if t > c * chunk:
                 state[labels[:, t] != labels[:, t-1]] = 0
+            else:
+                pass
             state = decay[:, t, :, None] * state + u[:, t]
             gain *= decay[:, t]
             local[:, t] = state
@@ -159,7 +175,7 @@ def chunk_decomposition(values, use_start_label=False):
     return output, state
 
 
-def _public_cpu_namespace(case_root):
+def public_cpu_namespace(case_root):
     path = case_root / "case_39" / "kernel.py"
     names = {"validate_inputs", "reference", "make_inputs"}
     nodes = [node for node in ast.parse(path.read_text()).body
@@ -170,7 +186,7 @@ def _public_cpu_namespace(case_root):
 
 
 def cpu_audit(case_root: Path):
-    public = _public_cpu_namespace(case_root)
+    public = public_cpu_namespace(case_root)
     rows = []
     for plan in plans():
         value = arrays(plan)
@@ -213,6 +229,8 @@ def cpu_audit(case_root: Path):
         elif kind == "overlap":
             host[0].fill_(.75)
             host[1] = host[0].reshape(-1)[:host[1].numel()].reshape(host[1].shape)
+        else:
+            pass
         try:
             public["validate_inputs"](*host, value[-1], require_cuda=False)
         except ValueError as exc:
@@ -225,7 +243,7 @@ def cpu_audit(case_root: Path):
             "isolation_property": "When later-segment input is zero, earlier-segment signal has exactly zero later output in the independent reference."}
 
 
-def _load(case_root, case):
+def load_pointer(case_root, case):
     name = "segmented_qualification_" + case
     spec = importlib.util.spec_from_file_location(name, case_root / case / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -238,7 +256,7 @@ def validate(case_root: Path):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, expected_label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             value = arrays(plan)
@@ -271,6 +289,8 @@ def validate(case_root: Path):
                             "actual": float(actual_np[location]), "absolute_error": float(delta[location]),
                             "allowed_error": float(.002+.0001*abs(ref[location])),
                             "ratio": float(ratios[location]), "repeat": repeat}
+                    else:
+                        pass
             records.append(dict(plan, legal=legality["valid"], repetitions=repetitions,
                 passed=bool(finite and unchanged and types_valid and max(worst)<=1),
                 max_error_ratio=dict(zip(("states","final_state"),worst)),

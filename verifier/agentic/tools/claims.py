@@ -21,11 +21,7 @@ _MAX_SKEPTIC_CLAIMS_PER_TURN = 3
 
 
 def record_claim_schema() -> dict:
-    # Every field carries its precondition. Without these the preconditions are
-    # only discoverable by having a call rejected, and a model that recovers by
-    # re-recording the claim instead of fixing the arguments leaves a duplicate
-    # behind: one measured run recorded the same claim twice, word for word, and
-    # walked the whole probe/finalize/resolve sequence over both copies.
+    # Expose preconditions before the call to reduce rejected calls and duplicate claims.
     require_scope = os.getenv("AGENTIC_REQUIRE_CLAIM_SCOPE_FIELDS", "0") == "1"
     return {
         "type": "object",
@@ -140,27 +136,12 @@ def record_no_new_claims_schema() -> dict:
 
 
 _DUPLICATE_CLAIM_RATIO = 0.85
-# Below this the check is off. Real claims are full propositions -- the measured
-# ones run 100-250 characters -- while short strings collide on shape alone:
-# "claim 0" and "claim 1" are a 90% textual match and share no meaning at all.
+# Short propositions can have similar text without having the same meaning.
 _DUPLICATE_CLAIM_MIN_CHARS = 80
 
 
-def _reject_duplicate_claim(context: ToolContext, statement: str) -> None:
-    """Refuse a claim that restates one already in the ledger.
-
-    A rejected record_claim -- most often for an in_scope claim missing its
-    scope_rationale -- is easy to "recover" from by recording the claim again
-    with the missing field, which leaves the first copy behind. Measured runs
-    did exactly this: 4 duplicate pairs in 18 claims, 2 of them word for word,
-    each dragging the whole probe/finalize/resolve sequence through a second
-    time for no new information. Every claim also has to be resolved before a
-    verdict is allowed, so a duplicate is not merely untidy -- it spends turns
-    from the same budget the run needs for real work.
-
-    Matched on normalised text rather than exact equality, because the usual
-    second copy is the first one with a clause appended.
-    """
+def reject_duplicate_claim(context: ToolContext, statement: str) -> None:
+    """Reject restated claims to avoid repeating their probes and resolution work. Text similarity also catches a claim repeated with an added clause."""
     import difflib
     import re
 
@@ -169,10 +150,14 @@ def _reject_duplicate_claim(context: ToolContext, statement: str) -> None:
 
     if len(statement.strip()) < _DUPLICATE_CLAIM_MIN_CHARS:
         return
+    else:
+        pass
     incoming = norm(statement)
     for existing in context.state.claims:
         if len(existing.statement.strip()) < _DUPLICATE_CLAIM_MIN_CHARS:
             continue
+        else:
+            pass
         ratio = difflib.SequenceMatcher(None, incoming, norm(existing.statement)).ratio()
         if ratio >= _DUPLICATE_CLAIM_RATIO:
             raise LedgerError(
@@ -183,11 +168,13 @@ def _reject_duplicate_claim(context: ToolContext, statement: str) -> None:
                 f"meant a genuinely different proposition, restate it so the difference "
                 f"is visible."
             )
+        else:
+            pass
 
 
 def record_claim(context: ToolContext, args: dict) -> dict:
-    _enforce_skeptic_claim_limit(context)
-    _reject_duplicate_claim(context, str(args["statement"]))
+    enforce_skeptic_claim_limit(context)
+    reject_duplicate_claim(context, str(args["statement"]))
     raised_by = context.current_role or Role.SKEPTIC.value
     claim = ClaimLedger(context.state).record_claim(
         statement=str(args["statement"]),
@@ -201,7 +188,6 @@ def record_claim(context: ToolContext, args: dict) -> dict:
 
 
 def read_claim_ledger(context: ToolContext, args: dict) -> dict:
-    _ = args
     return {"claims": ClaimLedger(context.state).read_claims()}
 
 
@@ -209,13 +195,15 @@ def append_evidence(context: ToolContext, args: dict) -> dict:
     data = args.get("data") or {}
     if not isinstance(data, dict):
         raise LedgerError("evidence data must be an object")
+    else:
+        pass
 
     evidence = ClaimLedger(context.state).append_evidence(
         claim_id=str(args["claim_id"]),
         kind=str(args["kind"]),
         summary=str(args["summary"]),
         supports=str(args["supports"]),
-        tool_event_id=_optional_str(args.get("tool_event_id")),
+        tool_event_id=optional_str(args.get("tool_event_id")),
         data=data,
     )
     return evidence.to_dict()
@@ -232,9 +220,13 @@ def update_claim_status(context: ToolContext, args: dict) -> dict:
 def record_no_new_claims(context: ToolContext, args: dict) -> dict:
     if context.current_role != Role.SKEPTIC.value:
         raise LedgerError("record_no_new_claims can only be called by the skeptic")
+    else:
+        pass
     reviewed_claims = args.get("reviewed_claims") or []
     if not isinstance(reviewed_claims, list) or not all(isinstance(item, str) for item in reviewed_claims):
         raise LedgerError("reviewed_claims must be a list of claim ids")
+    else:
+        pass
 
     review = {
         "decision": "no_new_claims",
@@ -249,17 +241,23 @@ def record_no_new_claims(context: ToolContext, args: dict) -> dict:
     return review
 
 
-def _enforce_skeptic_claim_limit(context: ToolContext) -> None:
+def enforce_skeptic_claim_limit(context: ToolContext) -> None:
     if context.current_role != Role.SKEPTIC.value or context.current_turn is None:
         return
+    else:
+        pass
     attempted_claims = context.current_turn_tool_counts.get("record_claim", 0)
     if attempted_claims > _MAX_SKEPTIC_CLAIMS_PER_TURN:
         raise LedgerError(
             f"skeptic can record at most {_MAX_SKEPTIC_CLAIMS_PER_TURN} claims per turn"
         )
+    else:
+        pass
 
 
-def _optional_str(value) -> str | None:
+def optional_str(value) -> str | None:
     if value is None:
         return None
+    else:
+        pass
     return str(value)

@@ -19,7 +19,7 @@ CALIBRATION_SEEDS = tuple(range(810000, 810032))
 SEARCH_SEEDS = tuple(range(811000, 811256))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     coefficients = rng.normal(0.0, 0.04, (2, MODES)).astype(np.float32)
     coefficients[:, :RETAINED] = rng.normal(0.0, 0.15, (2, RETAINED)).astype(np.float32)
@@ -68,25 +68,29 @@ def metric(output, reference_output):
     output, exact = np.asarray(output, dtype=np.float64), np.asarray(reference_output, dtype=np.float64)
     if output.shape != exact.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat))
     denominator = max(math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 1e-12)
     return numerator / denominator
 
 
-def _parseval_error(inputs_numpy):
+def parseval_error(inputs_numpy):
     coefficients, offset = (np.asarray(x, dtype=np.float64) for x in inputs_numpy)
     omitted_energy = 0.5 * math.fsum(float(x) ** 2 for x in coefficients[:, RETAINED:].flat)
     full_energy = float(offset[0]) ** 2 + 0.5 * math.fsum(float(x) ** 2 for x in coefficients.flat)
     return math.sqrt(omitted_energy / full_energy)
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, independent = reference(inputs), independent_reference(inputs)
     if not np.allclose(exact, independent, rtol=1e-10, atol=1e-12):
         raise ValueError(f"Independent references disagree for seed {seed}")
+    else:
+        pass
     return {"seed": seed, "error": metric(emulate(inputs), exact),
-            "exact_truncation_error_parseval": _parseval_error(inputs),
+            "exact_truncation_error_parseval": parseval_error(inputs),
             "reference_norm": float(np.linalg.norm(exact)),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent)))}
 
@@ -150,13 +154,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -166,39 +172,39 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    calibration = [_candidate(seed) for seed in CALIBRATION_SEEDS]
-    search = [_candidate(seed) for seed in SEARCH_SEEDS]
+    calibration = [candidate(seed) for seed in CALIBRATION_SEEDS]
+    search = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_125": min(search, key=lambda row: row["error"]),
                 "case_126": max(search, key=lambda row: row["error"])}
     assert selected["case_125"]["error"] <= 0.75 * TOLERANCE
     assert selected["case_126"]["error"] >= 1.25 * TOLERANCE
     answer_key = {"family": "spectral_filter", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        inputs = _inputs(selection["seed"])
+        inputs = make_family_inputs(selection["seed"])
         exact, independent, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE, "seed": selection["seed"],
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(x.tobytes()) for x in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(x.tobytes()) for x in inputs],
             "reference": exact.tolist(), "independent_reference": independent.tolist(),
             "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent))),
-            "exact_truncation_error_parseval": _parseval_error(inputs),
+            "exact_truncation_error_parseval": parseval_error(inputs),
             "relative_margin_to_budget": abs(error - TOLERANCE) / TOLERANCE,
             "construction_method": "Minimum/maximum error in a fixed 256-seed sweep",
             "mechanism": "Energy outside a fixed Fourier cutoff relative to total signal energy depends on generated coefficients.",
             "floating_point_contract": "Complete signal defined by supplied FP32 coefficients; retained-mode trigonometric reconstruction uses FP32 without fusion.",
         }
-    _write_frozen(root / "private_data" / "answer_key_spectral_filter.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_spectral_filter.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_spectral_filter.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_spectral_filter.json", json.dumps({
         "family": "spectral_filter", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.15 fixed in the initial builder before both calibration and formal sweep, and before any LLM calls.",
         "selection_rule": "Min/max relative error among seeds 811000 through 811255; require >=25% margins.",
@@ -214,3 +220,5 @@ if __name__ == "__main__":
     print(json.dumps({case: {key: row[key] for key in (
         "cpu_ground_truth", "error", "budget", "seed", "oracle_max_abs_disagreement")}
         for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

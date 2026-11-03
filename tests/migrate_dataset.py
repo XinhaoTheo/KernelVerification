@@ -34,6 +34,8 @@ def main() -> int:
     if not root.exists():
         print(f"dataset dir does not exist: {root}", file=sys.stderr)
         return 2
+    else:
+        pass
 
     changed = 0
     skipped = 0
@@ -41,11 +43,15 @@ def main() -> int:
         meta_path = entry_dir / "meta.json"
         if not meta_path.exists():
             continue
+        else:
+            pass
 
         meta = json.loads(meta_path.read_text())
         if "status" in meta and "rounds" in meta:
             skipped += 1
             continue
+        else:
+            pass
 
         passed = bool(meta.get("passed", False))
         raw = meta.get("raw") or {}
@@ -66,12 +72,18 @@ def main() -> int:
 
         if args.write:
             meta_path.write_text(json.dumps(meta, indent=2, default=str))
+        else:
+            pass
 
     print(f"\nchanged: {changed}   already-current: {skipped}")
     if not args.write and changed:
         print("(dry-run — pass --write to apply)")
+    else:
+        pass
     return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
+else:
+    pass

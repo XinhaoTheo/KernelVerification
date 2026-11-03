@@ -21,9 +21,6 @@ import pathlib
 REPO = pathlib.Path(__file__).resolve().parents[3]
 OUT = REPO / "benchmark_fn_fp" / "triton"
 
-# --------------------------------------------------------------------------
-# FN3-a: fused softmax, column loop bound uses floor division
-# --------------------------------------------------------------------------
 SOFTMAX_KERNEL = '''
 import torch
 import triton
@@ -124,9 +121,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# --------------------------------------------------------------------------
-# FN3-b: split-K style matmul, K loop unmasked on the tail
-# --------------------------------------------------------------------------
 MATMUL_KERNEL = '''
 import torch
 import triton
@@ -221,9 +215,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# --------------------------------------------------------------------------
-# FN3-c: per-token INT8 quantization, trailing partial group reuses a scale
-# --------------------------------------------------------------------------
 INT8_KERNEL = '''
 import torch
 import triton
@@ -325,9 +316,6 @@ if __name__ == "__main__":
     test_kernel()
 '''
 
-# --------------------------------------------------------------------------
-# FN3-d: chunked cumulative scan, chunk loop drops the trailing partial chunk
-# --------------------------------------------------------------------------
 SCAN_KERNEL = '''
 import torch
 import triton
@@ -471,3 +459,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+else:
+    pass

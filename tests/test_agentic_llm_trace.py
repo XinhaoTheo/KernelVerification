@@ -34,6 +34,8 @@ def completion(*, content='{"verdict":"reject"}', finish_reason="stop", tool_cal
                "reasoning_content": "Provider reasoning that the parsed agent text omits."}
     if tool_calls is not None:
         message["tool_calls"] = tool_calls
+    else:
+        pass
     return {
         "id": "offline-completion", "object": "chat.completion", "created": 0,
         "model": "accounts/fireworks/models/glm-5p3",
@@ -56,7 +58,7 @@ def test_full_response_and_request_precede_parsing(tmp_path, monkeypatch):
         calls = sorted(root.iterdir())
         call = calls[-1]
         body = json.loads(request.content)
-        # This assertion happens before the offline API returns its response.
+        # The request must survive even when the provider never returns a response.
         assert read(call / "request.json") == body
         assert read(call / "metadata.json")["status"] == "started"
         assert not (call / "response.json").exists()

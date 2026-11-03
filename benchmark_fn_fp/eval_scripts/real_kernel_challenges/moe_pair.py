@@ -63,6 +63,8 @@ def arrays(plan):
         x.fill(.5)
         weights.fill(.5)
         route.fill(1/q if q in (1,2,4) else .25)
+    else:
+        pass
     if style == "marker":
         for expert in range(e):
             weights[expert] = np.float16((expert+1)/(2*e))
@@ -74,6 +76,8 @@ def arrays(plan):
     elif style == "subnormal":
         x[:] = (rng.integers(-1023,1024,size=x.shape)*2**-24).astype(np.float16)
         weights.fill(.5)
+    else:
+        pass
     return x,weights,ids,route
 
 
@@ -122,7 +126,7 @@ def scheduled_reference(values,mutation):
     return routed.reshape(ids.shape+(weights.shape[2],)).sum(axis=1)
 
 
-def _public_cpu_namespace(case_root):
+def public_cpu_namespace(case_root):
     source=(case_root/'case_45'/'kernel.py').read_text()
     names={'validate_inputs','reference','_prepare_routes','make_inputs'}
     nodes=[node for node in ast.parse(source).body if isinstance(node,ast.FunctionDef) and node.name in names]
@@ -132,7 +136,7 @@ def _public_cpu_namespace(case_root):
 
 
 def cpu_audit(case_root):
-    public=_public_cpu_namespace(case_root)
+    public=public_cpu_namespace(case_root)
     # Route count <=516, E<=8; padding adds <=8*15, hence <=40 row blocks.
     schedule_rows=[]
     for rows in range(1,41):
@@ -176,6 +180,8 @@ def cpu_audit(case_root):
         elif kind=='ids_dtype': values[2]=values[2].long()
         elif kind=='overlap':
             values[0]=values[1].reshape(-1)[:values[0].numel()].reshape(values[0].shape)
+        else:
+            pass
         try: public['validate_inputs'](*values,require_cuda=False)
         except ValueError as exc: invalid.append({'kind':kind,'correctly_rejected':True,'reason':str(exc)})
         else: raise AssertionError(f'Validator accepted {kind}')
@@ -183,7 +189,7 @@ def cpu_audit(case_root):
             'method':'Exhaustive bounded tile-grid bijection; NumPy expert-major FP64 vs public token-major reference; actual public route preparation vs independent expert grouping.'}
 
 
-def _load(case_root,name):
+def load_pointer(case_root,name):
     key='moe_qualification_'+name
     spec=importlib.util.spec_from_file_location(key,case_root/name/'kernel.py')
     module=importlib.util.module_from_spec(spec)
@@ -196,19 +202,23 @@ def validate(case_root):
     cpu=cpu_audit(case_root)
     cases={}
     for name,label in EXPECTED.items():
-        module=_load(case_root,name)
+        module=load_pointer(case_root,name)
         rows=[]
         for plan in plans():
             values=arrays(plan)
             ref=independent_reference(values)
             base=[torch.from_numpy(v.copy()).cuda() for v in values]
-            # Keep every transformation, including the original, at fixed weights.
+            # Fixed weights isolate the effect of each route transformation.
             variations=[('base',base)]
             if plan['q']>1:
                 variations.append(('choice_permutation',[base[0],base[1],base[2].flip(1).contiguous(),base[3].flip(1).contiguous()]))
+            else:
+                pass
             if plan['e']>1:
                 perm=torch.arange(plan['e']-1,-1,-1,device='cuda')
                 variations.append(('expert_relabel',[base[0],base[1][perm].contiguous(),(plan['e']-1-base[2]).int(),base[3]]))
+            else:
+                pass
             if plan['seed']==10:
                 offset_inputs=[]
                 for tensor in base:
@@ -217,6 +227,8 @@ def validate(case_root):
                     view.copy_(tensor)
                     offset_inputs.append(view)
                 variations.append(('nonzero_storage_offset',offset_inputs))
+            else:
+                pass
             for variation,gpu in variations:
                 legality=module.validate_inputs(*gpu)
                 saved=[v.clone() for v in gpu]
@@ -236,6 +248,8 @@ def validate(case_root):
                     first={'index':list(map(int,idx)),'actual':float(actual_np[idx]),'reference':float(ref[idx]),
                            'absolute_error':float(delta[idx]),'allowed_error':float(.01+.0002*abs(ref[idx])),
                            'ratio':float(ratio[idx])}
+                else:
+                    pass
                 rows.append(dict(plan,variation=variation,legal=legality['valid'],passed=bool(finite and preserved and types_valid and fresh and ratio.max()<=1),
                     max_error_ratio=float(ratio.max()),max_abs_error=float(delta.max()),finite=finite,
                     inputs_preserved=preserved,shape_dtype_valid=types_valid,output_fresh=fresh,witness=first))

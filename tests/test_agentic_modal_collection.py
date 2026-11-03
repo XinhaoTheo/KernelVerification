@@ -137,11 +137,61 @@ def test_preflight_only_never_reserves_trials_or_calls_models(runner, monkeypatc
     assert not (benchmark / "traces_glm").exists()
 
 
+@pytest.mark.parametrize("selection,expected", [
+    ({}, {"solo": 10}),
+    ({"arm": "debate"}, {"debate": 4}),
+    ({"arm": "both"}, {"solo": 10, "debate": 4}),
+    ({"max_rounds": 3}, {"solo": 3}),
+])
+def test_default_solo_and_explicit_arms_submit_expected_jobs(runner, monkeypatch, selection, expected):
+    module, _, benchmark = runner
+    jobs = []
+    monkeypatch.setattr(module, "run_one", SimpleNamespace(
+        remote=lambda *job: jobs.append(job) or make_result(*job[:2])))
+    module.main(cases="case_a", provider="fireworks", trial="selected_method", **selection)
+    assert {job[1]: job[2] for job in jobs} == expected
+    assert len(jobs) == len(expected)
+    for arm, rounds in expected.items():
+        metadata = read(benchmark / "traces_glm/case_a" / arm / "selected_method/trace_meta.json")
+        assert metadata["max_rounds"] == rounds
+        assert metadata["provider"] == "fireworks"
+
+
 def test_worker_image_does_not_mount_the_public_corpus(runner):
     module, _, _ = runner
     assert [remote for _, remote in module.image.mounts] == ["/root/verifier"]
     for worker in (module.run_one, module.preflight_remote):
         assert worker._modal_options["single_use_containers"] is True
+
+
+def test_missing_kernel_fails_before_any_job_or_trial(runner, monkeypatch):
+    module, _, benchmark = runner
+    (module.CASES_DIR / "case_b/kernel.py").unlink()
+    monkeypatch.setattr(module, "run_one", SimpleNamespace(
+        remote=lambda *args: pytest.fail("job submitted with a missing source")))
+    with pytest.raises(FileNotFoundError):
+        module.main(cases="case_a,case_b", provider="fireworks", trial="missing_source")
+    assert not (benchmark / "traces_glm").exists()
+
+
+def test_job_uses_captured_source_after_local_file_is_removed(runner, monkeypatch):
+    module, _, _ = runner
+    original = module.public_files_for_case
+    source_path = module.CASES_DIR / "case_a/kernel.py"
+    expected = source_path.read_bytes()
+    jobs = []
+
+    def capture_then_remove(case_dir):
+        payload = original(case_dir)
+        source_path.unlink()
+        return payload
+
+    monkeypatch.setattr(module, "public_files_for_case", capture_then_remove)
+    monkeypatch.setattr(module, "run_one", SimpleNamespace(
+        remote=lambda *job: jobs.append(job) or make_result(*job[:2])))
+    module.main(cases="case_a", provider="fireworks", trial="captured_source")
+    assert len(jobs) == 1
+    assert jobs[0][-1]["kernel.py"] == expected
 
 
 def test_only_allowlisted_public_files_are_sent_per_job(runner, monkeypatch):
@@ -169,9 +219,9 @@ def test_only_allowlisted_public_files_are_sent_per_job(runner, monkeypatch):
 def test_materialization_removes_previous_case_and_previous_arm_traces(runner):
     import hashlib
     module, _, _ = runner
-    first = module._public_files_for_case(module.CASES_DIR / "case_a")
-    second = module._public_files_for_case(module.CASES_DIR / "case_b")
-    module._materialize_public_case("case_a", first)
+    first = module.public_files_for_case(module.CASES_DIR / "case_a")
+    second = module.public_files_for_case(module.CASES_DIR / "case_b")
+    module.materialize_public_case("case_a", first)
     old_trace = Path(module._REMOTE_TRACE_ROOT) / "r1/case_a/debate/verdict.json"
     old_trace.parent.mkdir(parents=True)
     old_trace.write_text('{"verdict":"reject"}')
@@ -179,7 +229,7 @@ def test_materialization_removes_previous_case_and_previous_arm_traces(runner):
     (old_source.parent / "private_answer.json").write_text('{"truth":"reject"}')
     hashes = {f"{kind}_sha256": hashlib.sha256(second[name]).hexdigest()
               for kind, name in (("kernel", "kernel.py"), ("problem", "problem.txt"))}
-    report = module._materialize_public_case("case_b", second, hashes)
+    report = module.materialize_public_case("case_b", second, hashes)
     assert report["visible_cases"] == ["case_b"]
     assert report["previous_trace_root_removed"] is True
     assert not old_source.exists() and not old_trace.exists()
@@ -192,7 +242,7 @@ def test_materialization_removes_previous_case_and_previous_arm_traces(runner):
 @pytest.mark.parametrize("bad", ["extra_file", "nonneutral_meta", "path_escape", "hash_mismatch", "missing_payload"])
 def test_invalid_public_payload_fails_before_worker_execution(runner, bad):
     module, _, _ = runner
-    files = module._public_files_for_case(module.CASES_DIR / "case_a")
+    files = module.public_files_for_case(module.CASES_DIR / "case_a")
     name, hashes = "case_a", None
     if bad == "extra_file":
         files["private_truth.json"] = b'{"ground_truth":"reject"}'
@@ -205,7 +255,7 @@ def test_invalid_public_payload_fails_before_worker_execution(runner, bad):
     else:
         files = None
     with pytest.raises(ValueError):
-        module._materialize_public_case(name, files, hashes)
+        module.materialize_public_case(name, files, hashes)
     assert not Path(module._REMOTE_CASE_ROOT).exists()
 
 
@@ -217,10 +267,12 @@ def test_legacy_neutral_metadata_preserves_exact_bytes(runner, status, family):
     meta = {"name": "case_a", "status": status, "passed": None}
     if family is not None:
         meta["family"] = family
+    else:
+        pass
     original = (json.dumps(meta, indent=4) + "\n\n").encode()
     (case / "meta.json").write_bytes(original)
-    files = module._public_files_for_case(case)
-    module._materialize_public_case("case_a", files)
+    files = module.public_files_for_case(case)
+    module.materialize_public_case("case_a", files)
     assert files["meta.json"] == original
     assert (Path(module._REMOTE_CASE_ROOT) / "case_a/meta.json").read_bytes() == original
     assert (case / "meta.json").read_bytes() == original
@@ -264,12 +316,12 @@ def test_all_active_repository_public_bundles_collect_without_changing_metadata(
     for name, row in active.items():
         directory = benchmark / row["public_dir"]
         original = (directory / "meta.json").read_bytes()
-        files = module._public_files_for_case(directory)
+        files = module.public_files_for_case(directory)
         assert files["meta.json"] == original, name
         assert (directory / "meta.json").read_bytes() == original, name
 
 
-def test_archived_family_metadata_remains_readable_without_reactivating_cases(runner):
+def test_archived_metadata_preserves_historical_identity_and_cannot_be_submitted(runner):
     from case_registry import is_active_case
 
     module, _, _ = runner
@@ -281,8 +333,12 @@ def test_archived_family_metadata_remains_readable_without_reactivating_cases(ru
         directory = benchmark / row["public_dir"]
         assert directory.is_relative_to(benchmark / "archive")
         original = (directory / "meta.json").read_bytes()
-        # Local parsing preserves historical schemas; it does not submit a run.
-        assert module._public_files_for_case(directory)["meta.json"] == original
+        metadata = json.loads(original)
+        assert metadata["name"] in row["aliases"]
+        assert metadata["name"] != directory.name
+        # Historical names remain intact because archived records must not become new model inputs.
+        with pytest.raises(ValueError, match="strict neutral legacy schema"):
+            module.public_files_for_case(directory)
         assert (directory / "meta.json").read_bytes() == original
 
 
@@ -377,7 +433,7 @@ def test_frozen_remote_worker_uses_only_current_public_case(runner, monkeypatch,
     monkeypatch.setattr(agentic_run, "main", fake_main)
     result = module.run_one("case_b", "solo", 10, "accounts/fireworks/models/glm-5p3",
                             32768, "fireworks", 1800, dataset=dataset, trial="shared",
-                            public_files=module._public_files_for_case(module.CASES_DIR / "case_b"))
+                            public_files=module.public_files_for_case(module.CASES_DIR / "case_b"))
     assert result["ok"] is True
     with tarfile.open(fileobj=io.BytesIO(result["tar"])) as archive:
         runtime = json.load(archive.extractfile("./runtime.json"))
@@ -398,6 +454,8 @@ def test_remote_failure_does_not_stop_other_submitted_jobs(runner, monkeypatch):
         barrier.wait(timeout=5)
         if job[0] == "case_b":
             raise RuntimeError("Remote failed with offline-collection-secret")
+        else:
+            pass
         return make_result(*job[:2])
 
     monkeypatch.setattr(module, "run_one", SimpleNamespace(remote=remote))
@@ -434,6 +492,8 @@ def test_write_failure_keeps_archive_and_continues_collecting(runner, monkeypatc
     def write_trace(case, *args, **kwargs):
         if case == "case_b":
             raise ValueError("Synthetic archive extraction failure")
+        else:
+            pass
         return original_write(case, *args, **kwargs)
 
     monkeypatch.setattr(module, "run_one", SimpleNamespace(remote=remote))
@@ -459,12 +519,16 @@ def test_completed_result_is_saved_while_another_job_is_running(runner, monkeypa
     def remote(*job):
         if job[0] == "case_b":
             assert saved.wait(timeout=5), "First result was buffered until all jobs completed"
+        else:
+            pass
         return make_result(*job[:2])
 
     def write_trace(case, *args, **kwargs):
         dest = original_write(case, *args, **kwargs)
         if case == "case_a":
             saved.set()
+        else:
+            pass
         return dest
 
     monkeypatch.setattr(module, "run_one", SimpleNamespace(remote=remote))
@@ -498,12 +562,14 @@ def test_remote_error_preserves_existing_archive(runner, monkeypatch, failure):
                                           else '{"verdict":"trust"}')
         if failure == "error_with_verdict":
             raise RuntimeError("Failure after verdict; offline-collection-secret")
+        else:
+            pass
         return 0
 
     monkeypatch.setattr(agentic_run, "main", fake_main)
     result = module.run_one("case_a", "solo", 10, "accounts/fireworks/models/glm-5p3",
                             32768, "fireworks", 1800, trial="remote_test",
-                            public_files=module._public_files_for_case(module.CASES_DIR / "case_a"))
+                            public_files=module.public_files_for_case(module.CASES_DIR / "case_a"))
     assert result["ok"] is False
     assert result["error"]
     assert "offline-collection-secret" not in result["error"]
@@ -611,6 +677,8 @@ def test_numeric_skip_existing_preserves_one_batch_or_refuses_ambiguous_resume(r
         assert calls == []
         assert {p.relative_to(benchmark): p.read_bytes() for p in benchmark.rglob("*") if p.is_file()} == before
         return
+    else:
+        pass
     module.main(arm="both", all=True, provider="fireworks", trial="r9", skip_existing=True)
     assert len(calls) == 6 - len(existing_batches)
     saved = [read(p) for p in (benchmark / "traces_glm").glob("case_*/*/r9/trace_meta.json")]

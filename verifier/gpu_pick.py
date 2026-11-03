@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 _dotenv_loaded = False
 
 
-def _rank_candidates() -> list[int]:
+def rank_candidates() -> list[int]:
     """Rank GPU indices by nvidia-smi (lowest memory used, then lowest util)."""
     out = subprocess.run(
         [
@@ -43,11 +43,13 @@ def _rank_candidates() -> list[int]:
 
     if not rows:
         raise RuntimeError("nvidia-smi returned no GPUs")
+    else:
+        pass
     rows.sort()
     return [r[2] for r in rows]
 
 
-def _probe_gpu(idx: int, timeout_s: int = 20) -> bool:
+def probe_gpu(idx: int, timeout_s: int = 20) -> bool:
     """Try allocating a tiny CUDA tensor on `idx` in a fresh subprocess.
 
     nvidia-smi can report a GPU as idle (0 MiB / 0% util) while another
@@ -70,10 +72,12 @@ def pick_usable_gpu(max_probe: int = 4) -> int:
     Probes at most `max_probe` candidates from the top of the ranking so we
     don't waste time hammering every GPU when most are unusable.
     """
-    ranked = _rank_candidates()
+    ranked = rank_candidates()
     for idx in ranked[:max_probe]:
-        if _probe_gpu(idx):
+        if probe_gpu(idx):
             return idx
+        else:
+            pass
         print(f"[gpu_pick] GPU {idx} ranked free but failed allocation probe; trying next")
     raise RuntimeError(
         f"No usable GPU among top {max_probe} candidates: {ranked[:max_probe]}"
@@ -90,11 +94,15 @@ def pin_freest_gpu(*, force: bool = False) -> str:
     if not _dotenv_loaded:
         load_dotenv()
         _dotenv_loaded = True
+    else:
+        pass
 
     existing = os.environ.get("CUDA_VISIBLE_DEVICES")
     if existing and not force:
         print(f"[gpu_pick] respecting CUDA_VISIBLE_DEVICES={existing} (user override)")
         return existing
+    else:
+        pass
 
     idx = pick_usable_gpu()
     os.environ["CUDA_VISIBLE_DEVICES"] = str(idx)

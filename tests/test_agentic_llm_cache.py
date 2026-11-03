@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from verifier.agentic.llm import _anthropic_system_blocks, prompt_cache_ttl
+from verifier.agentic.llm import anthropic_system_blocks, prompt_cache_ttl
 
 
 def test_default_ttl_is_one_hour() -> None:
@@ -20,7 +20,7 @@ def test_default_ttl_is_one_hour() -> None:
 def test_cache_can_be_disabled(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("AGENTIC_PROMPT_CACHE", value)
     assert prompt_cache_ttl() is None
-    assert _anthropic_system_blocks("hello") == "hello"
+    assert anthropic_system_blocks("hello") == "hello"
 
 
 def test_unrecognized_value_falls_back_to_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -29,7 +29,7 @@ def test_unrecognized_value_falls_back_to_default(monkeypatch: pytest.MonkeyPatc
 
 
 def test_one_hour_ttl_is_explicit_in_the_block() -> None:
-    blocks = _anthropic_system_blocks("system prompt")
+    blocks = anthropic_system_blocks("system prompt")
     assert blocks == [
         {
             "type": "text",
@@ -42,7 +42,7 @@ def test_one_hour_ttl_is_explicit_in_the_block() -> None:
 def test_five_minute_ttl_omits_the_ttl_field(monkeypatch: pytest.MonkeyPatch) -> None:
     # 5m is the API default; sending it explicitly is rejected.
     monkeypatch.setenv("AGENTIC_PROMPT_CACHE", "5m")
-    blocks = _anthropic_system_blocks("system prompt")
+    blocks = anthropic_system_blocks("system prompt")
     assert blocks == [
         {"type": "text", "text": "system prompt", "cache_control": {"type": "ephemeral"}}
     ]
@@ -50,4 +50,4 @@ def test_five_minute_ttl_omits_the_ttl_field(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_empty_system_is_not_wrapped() -> None:
     # An empty text block is not a valid request body.
-    assert _anthropic_system_blocks("") == ""
+    assert anthropic_system_blocks("") == ""

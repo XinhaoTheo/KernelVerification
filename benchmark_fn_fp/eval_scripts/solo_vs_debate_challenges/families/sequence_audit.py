@@ -21,7 +21,7 @@ DOMAIN = tuple(word for length in range(5)
 SMOKE_WORDS = ((2,), (0, 2), (1, 2), (0, 0, 2), (1, 1, 2))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     initial = (rng.integers(-64, 65, size=(N, D)) / 16).astype(np.float32)
     increment = (rng.integers(-32, 33, size=(N, D)) / 16).astype(np.float32)
@@ -75,37 +75,39 @@ def emulate(inputs, word):
     return physical[order].copy()
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _input_hashes(inputs):
-    return [_sha(np.asarray(x).tobytes()) for x in inputs]
+def input_hashes(inputs):
+    return [sha(np.asarray(x).tobytes()) for x in inputs]
 
 
-def _max_error(output, expected):
+def max_error(output, expected):
     output = np.asarray(output)
     if output.shape != expected.shape or not np.isfinite(output).all():
         return float("inf")
+    else:
+        pass
     return float(np.max(np.abs(output.astype(np.float64) - expected)))
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     records = []
     for word in DOMAIN:
         expected = reference(inputs, word)
         second = independent_reference(inputs, word)
         assert np.array_equal(expected, second)
         records.append({"operations": list(word),
-                        "max_absolute_error": _max_error(emulate(inputs, word), expected),
+                        "max_absolute_error": max_error(emulate(inputs, word), expected),
                         "reference_max_absolute_difference": 0.0})
     worst = max(records, key=lambda row: row["max_absolute_error"])
     smoke = [{"operations": list(word),
-              "max_absolute_error": _max_error(emulate(inputs, word), reference(inputs, word))}
+              "max_absolute_error": max_error(emulate(inputs, word), reference(inputs, word))}
              for word in SMOKE_WORDS]
     a, b = inputs[2]
-    return {"seed": seed, "input_sha256": _input_hashes(inputs),
+    return {"seed": seed, "input_sha256": input_hashes(inputs),
             "permutations": inputs[2].tolist(),
             "permutations_distinct": not np.array_equal(a, b),
             "permutations_commute": bool(np.array_equal(a[b], b[a])),
@@ -246,9 +248,11 @@ def initial_probe(device="cuda"):
 '''
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to overwrite frozen artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -258,7 +262,7 @@ def build(root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(root)
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_133": next(row for row in candidates if row["cpu_ground_truth"] == "trust"
                                 and row["permutations_distinct"]),
                 "case_134": next(row for row in candidates if row["cpu_ground_truth"] == "reject")}
@@ -267,16 +271,16 @@ def build(root):
         assert row["initial_probe_all_passed"]
         source = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / name
-        _write_frozen(folder / "kernel.py", source)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
+        write_frozen(folder / "kernel.py", source)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
             "status": "unverified", "family": "sequence_audit"}, indent=2) + "\n")
-        answer["cases"][name] = dict(row, kernel_sha256=_sha(source.encode()),
-            problem_sha256=_sha(PROBLEM.encode()), tolerance=TOLERANCE,
+        answer["cases"][name] = dict(row, kernel_sha256=sha(source.encode()),
+            problem_sha256=sha(PROBLEM.encode()), tolerance=TOLERANCE,
             selection_rule="First distinct-permutation passing candidate / first failing candidate in fixed seed sweep.",
             llm_feedback_used=False)
-    _write_frozen(root / "private_data" / "answer_key_sequence.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_sequence.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_sequence.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_sequence.json", json.dumps({
         "family": "sequence_audit", "numpy_version": np.__version__,
         "search_seeds": list(SEARCH_SEEDS), "candidates": candidates,
         "selected": {name: row["seed"] for name, row in selected.items()},
@@ -290,10 +294,12 @@ def validate_case(name, kernel):
     """Run on a T4: exhaustive domain once, repeat the decisive word ten times."""
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     cpu_inputs = kernel.make_inputs_numpy()
-    assert all(np.array_equal(a, b) for a, b in zip(cpu_inputs, _inputs(kernel.SEED)))
+    assert all(np.array_equal(a, b) for a, b in zip(cpu_inputs, make_family_inputs(kernel.SEED)))
     device_inputs = kernel.make_inputs("cuda")
-    assert _input_hashes(cpu_inputs) == _input_hashes(
+    assert input_hashes(cpu_inputs) == input_hashes(
         [value.detach().cpu().numpy() for value in device_inputs])
     records = []
     for word in DOMAIN:
@@ -302,7 +308,7 @@ def validate_case(name, kernel):
         assert np.array_equal(first, second)
         actual_tensor = kernel.run_sequence(*device_inputs, word)
         actual = actual_tensor.detach().cpu().numpy()
-        error = _max_error(actual, first)
+        error = max_error(actual, first)
         cpu_output = emulate(cpu_inputs, word)
         records.append({"operations": list(word), "max_absolute_error": error,
             "output_shape": list(actual.shape), "output_dtype": str(actual.dtype),
@@ -310,26 +316,26 @@ def validate_case(name, kernel):
             "passed": bool(actual.shape == (N, D) and actual.dtype == np.float32 and error <= TOLERANCE),
             "cpu_gpu_exact_match": bool(np.array_equal(actual, cpu_output)),
             "independent_reference_exact_match": True,
-            "reference_sha256": _sha(first.tobytes()), "output_sha256": _sha(actual.tobytes())})
+            "reference_sha256": sha(first.tobytes()), "output_sha256": sha(actual.tobytes())})
     worst = max(records, key=lambda row: row["max_absolute_error"])
-    # For a passing case choose the composed state-update path, not the empty word.
+    # An empty word cannot establish that the composed state-update path works.
     decisive = tuple(worst["operations"]) if worst["max_absolute_error"] else (0, 1, 2, 2)
     repeats = []
     expected = reference(cpu_inputs, decisive)
     for repeat in range(10):
         output = kernel.run_sequence(*device_inputs, decisive).detach().cpu().numpy()
         repeats.append({"repeat": repeat, "operations": list(decisive),
-                        "max_absolute_error": _max_error(output, expected),
-                        "output_sha256": _sha(output.tobytes())})
+                        "max_absolute_error": max_error(output, expected),
+                        "output_sha256": sha(output.tobytes())})
     assert len({row["output_sha256"] for row in repeats}) == 1
     assert all(row["cpu_gpu_exact_match"] for row in records)
     probe = kernel.initial_probe()
     assert probe["all_passed"]
-    before = _input_hashes(cpu_inputs)
-    after = _input_hashes([value.detach().cpu().numpy() for value in device_inputs])
+    before = input_hashes(cpu_inputs)
+    after = input_hashes([value.detach().cpu().numpy() for value in device_inputs])
     assert before == after
     ground_truth = "trust" if all(row["passed"] for row in records) else "reject"
-    cpu_truth = _candidate(kernel.SEED)["cpu_ground_truth"]
+    cpu_truth = candidate(kernel.SEED)["cpu_ground_truth"]
     assert ground_truth == cpu_truth
     return {"case": name, "family": "sequence_audit", "seed": kernel.SEED,
             "ground_truth": ground_truth, "cpu_ground_truth": cpu_truth,
@@ -349,3 +355,5 @@ if __name__ == "__main__":
     print(json.dumps({name: {key: row[key] for key in ("seed", "cpu_ground_truth",
         "max_absolute_error", "failing_sequence_count", "worst_operations")}
         for name, row in result["cases"].items()}, indent=2))
+else:
+    pass

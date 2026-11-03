@@ -28,11 +28,15 @@ as corrections. Unverifiable reported labels cannot activate the gate.
     """
     if len(trials) != 2 or len(set(trials)) != 2 or not cases or len(set(cases)) != len(cases):
         raise ValueError("Need two distinct trials and a nonempty unique case list")
+    else:
+        pass
     designated = [row for row in rows if row.get("case") in cases
                   and base_report.experiment_trial(row) in trials and row.get("arm") in ARMS]
     slots = {(base_report.experiment_trial(row), row["case"], row["arm"]): row for row in designated}
     if len(slots) != len(designated):
         raise ValueError("Duplicate designated slot")
+    else:
+        pass
     comparisons, rounds = [], []
     for trial in trials:
         keys = [(trial, case, arm) for case in cases for arm in ARMS]
@@ -119,6 +123,8 @@ def main(*, export_json=False):
         output = ROOT / "private_data" / "reports" / "precision_transfer_scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + "\n")
+    else:
+        pass
     print(json.dumps({"groups": result["groups"], "gate": result["gate"],
                       "api_estimate_usd": result["api_estimate_usd"]}, indent=2))
 
@@ -129,3 +135,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export JSON under private_data/reports/")
     main(export_json=parser.parse_args().json)
+else:
+    pass

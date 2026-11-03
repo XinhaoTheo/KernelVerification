@@ -20,7 +20,7 @@ CALIBRATION_SEEDS = tuple(range(118100, 118300))
 SEARCH_SEEDS = tuple(range(119100, 119356))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     query = (16.0 + rng.normal(0.0, 0.5, D)).astype(np.float32)
     anchors = (query.astype(np.float64)[None, :] +
@@ -53,7 +53,7 @@ def independent_reference(inputs_numpy):
         return np.asarray([float(numerator / denominator)], dtype=np.float64)
 
 
-def _expanded_distances(inputs_numpy):
+def expanded_distances(inputs_numpy):
     query, anchors, _ = (np.asarray(x, dtype=np.float32) for x in inputs_numpy)
     anchor_norm = np.zeros(N, dtype=np.float32)
     query_norm = np.float32(0)
@@ -68,7 +68,7 @@ def _expanded_distances(inputs_numpy):
 
 
 def emulate(inputs_numpy):
-    distances = _expanded_distances(inputs_numpy)
+    distances = expanded_distances(inputs_numpy)
     values = np.asarray(inputs_numpy[2], dtype=np.float32)
     weights = np.exp((np.float32(-16.0) * distances).astype(np.float32)).astype(np.float32)
     weighted_values = (weights * values).astype(np.float32)
@@ -80,20 +80,24 @@ def metric(output, reference_output):
     output, exact = (np.asarray(x, dtype=np.float64) for x in (output, reference_output))
     if output.shape != exact.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     return math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat)) / max(
         math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 0.05)
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, independent = reference(inputs), independent_reference(inputs)
     if not np.allclose(exact, independent, rtol=1e-10, atol=1e-12):
         raise ValueError(f"Independent references disagree for seed {seed}")
+    else:
+        pass
     query, anchors, _ = (np.asarray(x, dtype=np.float64) for x in inputs)
     exact_distances = np.sum((anchors - query[None, :]) ** 2, axis=1)
     return {"seed": seed, "error": metric(emulate(inputs), exact),
             "reference": exact.tolist(),
-            "max_distance_absolute_error": float(np.max(np.abs(_expanded_distances(inputs) - exact_distances))),
+            "max_distance_absolute_error": float(np.max(np.abs(expanded_distances(inputs) - exact_distances))),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent)))}
 
 
@@ -172,13 +176,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -188,28 +194,28 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    calibration = [_candidate(seed) for seed in CALIBRATION_SEEDS]
-    search = [_candidate(seed) for seed in SEARCH_SEEDS]
+    calibration = [candidate(seed) for seed in CALIBRATION_SEEDS]
+    search = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_129": min(search, key=lambda row: row["error"]),
                 "case_130": max(search, key=lambda row: row["error"])}
     assert selected["case_129"]["error"] <= 0.75 * TOLERANCE
     assert selected["case_130"]["error"] >= 1.25 * TOLERANCE
     answer_key = {"family": "distance", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        inputs = _inputs(selection["seed"])
+        inputs = make_family_inputs(selection["seed"])
         exact, independent, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE, "seed": selection["seed"],
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(x.tobytes()) for x in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(x.tobytes()) for x in inputs],
             "reference": exact.tolist(), "independent_reference": independent.tolist(),
             "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent))),
@@ -219,8 +225,8 @@ def build(output_root: Path):
             "mechanism": "Cancellation in norm-expanded squared distances perturbs RBF weights; signed target aggregation can cancel or amplify the final prediction error.",
             "floating_point_contract": "Sequential FP32 norm/dot sums, separate operations, final FP32 normalized weighted sum.",
         }
-    _write_frozen(root / "private_data" / "answer_key_distance.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_distance.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_distance.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_distance.json", json.dumps({
         "family": "distance", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.05 fixed after arithmetic calibration of offsets 8,16,32 and before formal seed sweep or any model calls. The retained calibration uses the selected offset 16.",
         "selection_rule": "Min/max relative prediction error among seeds 119100 through 119355; require >=25% margins.",
@@ -236,3 +242,5 @@ if __name__ == "__main__":
     print(json.dumps({case: {key: row[key] for key in (
         "cpu_ground_truth", "error", "budget", "seed", "oracle_max_abs_disagreement")}
         for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

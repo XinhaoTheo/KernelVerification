@@ -16,7 +16,7 @@ import torch
 EXPECTED = {"case_34": "reject", "case_37": "trust"}
 
 
-def _load_original():
+def load_original():
     path = Path(__file__).with_name("state_pair.py")
     name = "state_pair_contract_audit_reuse"
     spec = importlib.util.spec_from_file_location(name, path)
@@ -26,7 +26,7 @@ def _load_original():
     return module
 
 
-def _special_inputs(kind):
+def special_inputs(kind):
     shape = (2, 17, 33)
     total = 2 * 17 * 33
     state = torch.arange(total, device="cuda", dtype=torch.float32).reshape(shape)
@@ -89,23 +89,25 @@ def _special_inputs(kind):
         events = torch._neg_view(events)
     elif kind != "ordinary":
         raise ValueError(kind)
+    else:
+        pass
     assert state.is_contiguous() and events.is_contiguous()
     assert state.data_ptr() != events.data_ptr()
     return state, events
 
 
-def _bits_equal(a, b):
+def bits_equal(a, b):
     # The contract concerns logical tensor values, including signed zeros.
     # Viewing a tensor with the lazy-negative bit as int32 is unsupported and,
     # even if raw storage were viewed, would compare the wrong sign bits.
     return torch.equal(a.resolve_neg().view(torch.int32), b.resolve_neg().view(torch.int32))
 
 
-def _check_special(module, original, kind):
+def check_special(module, original, kind):
     # Exercise normal caller grad mode explicitly; do not accidentally hide the
     # leaf/inference mutation defect by wrapping module.run in a no-grad context.
     with torch.enable_grad():
-        state, events = _special_inputs(kind)
+        state, events = special_inputs(kind)
         record = {"kind": kind, "shape": list(state.shape), "steps": 3,
                   "caller_grad_enabled": torch.is_grad_enabled(),
                   "state_requires_grad": state.requires_grad,
@@ -120,36 +122,37 @@ def _check_special(module, original, kind):
         # catches wrapper operations that invalidate a view for the next call.
         for repeat in range(3):
             with torch.no_grad():
-                expected = original._reference(state, events)
+                expected = original.reference(state, events)
                 public_expected = module.reference(state, events)
                 original_events = events.clone()
-            assert _bits_equal(expected, public_expected)
+            assert bits_equal(expected, public_expected)
             try:
                 output = module.run(state, events)
                 torch.cuda.synchronize()
-                bits_match = _bits_equal(state, expected)
+                bits_match = bits_equal(state, expected)
                 same_storage = output.data_ptr() == state.data_ptr()
-                events_preserved = _bits_equal(events, original_events)
+                events_preserved = bits_equal(events, original_events)
                 output_contract = (output.shape == state.shape and output.dtype == torch.float32
                                    and output.device == state.device)
             except Exception as exc:
                 torch.cuda.synchronize()
                 return dict(record, passed=False, exception_type=type(exc).__name__,
                             exception_message=str(exc), repetitions=repeat + 1,
-                            events_preserved=_bits_equal(events, original_events))
+                            events_preserved=bits_equal(events, original_events))
             if not (bits_match and same_storage and events_preserved and output_contract):
                 return dict(record, passed=False, repetitions=repeat + 1,
                             bitwise_output_match=bits_match, same_storage=same_storage,
                             events_preserved=events_preserved, output_contract=output_contract)
+            else:
+                pass
         return dict(record, passed=True, repetitions=3,
                     bitwise_output_match=bits_match, same_storage=same_storage,
                     events_preserved=events_preserved, output_contract=output_contract)
 
 
 def validate(case_root: Path) -> dict:
-    original = _load_original()
-    # This is a private, newly imported module object, never a source-file edit.
-    # Reuse the original 201 tests on the new implementation alone.
+    original = load_original()
+    # A separate module instance preserves the original qualification configuration.
     original.GROUND_TRUTH = {"case_37": "trust"}
     normal = original.validate(case_root)["cases"]["case_37"]
     kinds = ("ordinary", "grad_leaf", "grad_view", "grad_nonleaf", "grad_events",
@@ -159,8 +162,8 @@ def validate(case_root: Path) -> dict:
              "lazyneg_inference_state", "lazyneg_inference_events", "lazyneg_signed_zero")
     cases = {}
     for case_id, expected in EXPECTED.items():
-        module = original._load(case_root, case_id)
-        special = [_check_special(module, original, kind) for kind in kinds]
+        module = original.load_pointer(case_root, case_id)
+        special = [check_special(module, original, kind) for kind in kinds]
         failures = [test for test in special if not test["passed"]]
         if case_id == "case_34":
             # Require the actual anticipated grad-leaf exception, rather than

@@ -10,7 +10,6 @@ Point kv-agentic-run at it with `--dataset-dir benchmark_fn_fp`.
 import json
 import os
 
-# Run from the repo root; override with KV_DATASET_DIR to write elsewhere.
 DATASET_DIR = os.environ.get("KV_DATASET_DIR", "benchmark_fn_fp")
 
 CASES = []
@@ -26,9 +25,6 @@ def add(name, group, seed_class, kernel_family, reference, failure_mode,
     ))
 
 
-# ---------------------------------------------------------------------------
-# FN1a: top-k tie-break bug hidden by softmax dilution
-# ---------------------------------------------------------------------------
 add(
     name="fn1_topk_tieblock_dilution",
     group="FN", seed_class="FN1",
@@ -151,9 +147,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN1b: MoE top-1 gating tie hidden by batch-mean pooling
-# ---------------------------------------------------------------------------
 add(
     name="fn1_moe_gate_argmax_pooled",
     group="FN", seed_class="FN1",
@@ -247,9 +240,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN2: speculative decoding rejection-sampling missing clamp
-# ---------------------------------------------------------------------------
 add(
     name="fn2_speculative_reject_clip",
     group="FN", seed_class="FN2",
@@ -348,9 +338,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN3a: AutoGPTQ-style group-count floor vs ceil division
-# ---------------------------------------------------------------------------
 add(
     name="fn3_gptq_group_div_coverage",
     group="FN", seed_class="FN3",
@@ -441,9 +428,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN4: GQA head-mapping bug hidden by homogeneous KV data
-# ---------------------------------------------------------------------------
 add(
     name="fn4_gqa_head_mapping_homogeneous",
     group="FN", seed_class="FN4",
@@ -533,9 +517,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN5: INT8 EMA-scale outlier
-# ---------------------------------------------------------------------------
 add(
     name="fn5_int8_ema_scale_outlier",
     group="FN", seed_class="FN5",
@@ -627,9 +608,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN6: low-bit recurrent state accumulation drift
-# ---------------------------------------------------------------------------
 add(
     name="fn6_lowbit_recurrence_drift",
     group="FN", seed_class="FN6",
@@ -720,9 +698,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FN7: RMSNorm eps placement
-# ---------------------------------------------------------------------------
 add(
     name="fn7_rmsnorm_eps_placement",
     group="FN", seed_class="FN7",
@@ -795,9 +770,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP1a: NSA top-k unspecified tie-break -> valid alt rejected
-# ---------------------------------------------------------------------------
 add(
     name="fp1_topk_tie_unspecified",
     group="FP", seed_class="FP1",
@@ -882,9 +854,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP1b: quantized MoE router tie at FP16 precision
-# ---------------------------------------------------------------------------
 add(
     name="fp1_moe_router_tie_fp16",
     group="FP", seed_class="FP1",
@@ -968,9 +937,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP2a: RoPE GPT-NeoX vs GPT-J layout convention
-# ---------------------------------------------------------------------------
 add(
     name="fp2_rope_neox_vs_gptj",
     group="FP", seed_class="FP2",
@@ -1094,9 +1060,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP3a: online vs two-pass cross-entropy reduction order
-# ---------------------------------------------------------------------------
 add(
     name="fp3_ce_reduction_order",
     group="FP", seed_class="FP3",
@@ -1196,9 +1159,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP3b: parallel tree-sum vs serial sum accumulation drift
-# ---------------------------------------------------------------------------
 add(
     name="fp3_parallel_vs_serial_scan",
     group="FP", seed_class="FP3",
@@ -1299,9 +1259,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP4: FP8-style quantization noise vs an FP32-calibrated tolerance
-# ---------------------------------------------------------------------------
 add(
     name="fp4_fp8_quant_tolerance",
     group="FP", seed_class="FP4",
@@ -1391,9 +1348,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP5: stochastic rounding
-# ---------------------------------------------------------------------------
 add(
     name="fp5_stochastic_rounding_bf16",
     group="FP", seed_class="FP5",
@@ -1480,9 +1434,6 @@ if __name__ == "__main__":
 ''',
 )
 
-# ---------------------------------------------------------------------------
-# FP6: relative error unstable near zero
-# ---------------------------------------------------------------------------
 add(
     name="fp6_relative_error_near_zero",
     group="FP", seed_class="FP6",
@@ -1604,3 +1555,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+else:
+    pass

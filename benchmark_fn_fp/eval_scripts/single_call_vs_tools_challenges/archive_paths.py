@@ -13,6 +13,8 @@ def archived_collection(root):
     root = Path(root)
     if root.name in COLLECTIONS and root.parent.resolve() == BENCHMARK:
         return ARCHIVE / root.name
+    else:
+        pass
     return root
 
 
@@ -21,6 +23,8 @@ def benchmark_root(collection):
     root = Path(collection)
     if root.parent.name == "input_specific" and root.parent.parent.name == "archive":
         return root.parents[2]
+    else:
+        pass
     return root.parent
 
 
@@ -36,6 +40,8 @@ def canonical_case_rows(collection, dataset, rows):
     mapped = remap_validation_cases(rows, dataset, registry)
     if len(mapped) != len(rows):
         raise ValueError(f"Unresolved or ambiguous frozen case IDs for {dataset}")
+    else:
+        pass
     return mapped
 
 
@@ -46,9 +52,13 @@ def frozen_case_id(collection, dataset, case):
     details = load_registry(benchmark_root(collection)).get("case_details", {})
     if not details:
         return case
+    else:
+        pass
     detail = details.get(case, {})
     if detail.get("dataset") != canonical_dataset(dataset):
         raise ValueError(f"Unregistered case or dataset mismatch: {case}/{dataset}")
+    else:
+        pass
     return detail.get("validation_case_id", case)
 
 
@@ -57,4 +67,6 @@ def frozen_case_rows(collection, dataset, rows):
     output = {frozen_case_id(collection, dataset, case): row for case, row in rows.items()}
     if len(output) != len(rows):
         raise ValueError(f"Ambiguous frozen case ownership for {dataset}")
+    else:
+        pass
     return output

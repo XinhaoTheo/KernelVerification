@@ -30,6 +30,8 @@ def completion(output_tokens, *, tool_args=None):
             "id": "probe_1", "type": "function",
             "function": {"name": "probe", "arguments": tool_args},
         }]
+    else:
+        pass
     return {
         "id": "offline-budget-call", "object": "chat.completion", "created": 0,
         "model": "accounts/fireworks/models/glm-5p3",
@@ -190,6 +192,8 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
                     "summary": "Existing probe interpreted against the contract.",
                     "data": {"ratio": 25.26},
                 }))
+            else:
+                pass
         elif index == 5:
             calls.append(("record_no_new_claims", {"reason": "Reviewed existing evidence.",
                                                    "reviewed_claims": ["c1"]}))
@@ -200,6 +204,8 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
                 "reason": "Existing scoped evidence is decisive." if consume_as == "confirmed"
                           else "The remaining evidence is insufficient; token exhaustion is not a pass.",
             }))
+        else:
+            pass
         payload = completion(body["max_tokens"])
         if calls:
             payload["choices"][0]["message"]["tool_calls"] = [
@@ -207,6 +213,8 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
                     "name": name, "arguments": json.dumps(args)}}
                 for i, (name, args) in enumerate(calls)
             ]
+        else:
+            pass
         return httpx.Response(200, json=payload)
 
     with offline_client(monkeypatch, respond) as client:
@@ -242,6 +250,8 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
         if consume_as is None:
             assert orchestrator.state.claims[0].status == "inconclusive"
             assert orchestrator.state.verdict["output_budget_closeout"]["unresolved_claims"] == ["c1"]
+        else:
+            pass
 
     assert [body["max_tokens"] for body in requests] == [8192, 8192, 8192, 4096, 1024, 3072]
     assert "budget_evidence_consumption" in requests[3]["messages"][1]["content"]
@@ -308,6 +318,8 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
                 "verdict": "needs_more_evidence", "confidence": 0.5, "decisive_claims": [],
                 "reason": "No successful probe resolved the claim; exhaustion is not evidence.",
             })]
+        else:
+            pass
         message = payload["choices"][0]["message"]
         message["tool_calls"] = [
             {"id": f"call_{i}", "type": "function", "function": {
@@ -320,6 +332,8 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
             # malformed suffix is discovered (especially a complete verdict).
             message["tool_calls"].append({"id": "unfinished", "type": "function",
                 "function": {"name": "run_claim_probe", "arguments": '{"code":"unfinished'}})
+        else:
+            pass
         return httpx.Response(200, json=payload)
 
     with offline_client(monkeypatch, respond) as client:
@@ -338,7 +352,7 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
         for name in ("run_python_probe", "run_claim_probe"):
             orchestrator.registry.get(name).handler = (
                 lambda context, args: pytest.fail("truncated response executed a probe"))
-        # Spend the observed prefix via real SDK calls, not a patched counter.
+        # Real SDK responses are needed to check observed token accounting.
         for _ in warmup_usage:
             orchestrator.run_agent_once(agents[2])
         assert client._output_budget.used == 24003
@@ -361,8 +375,12 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
             assert orchestrator.state.verdict["output_budget_closeout"]["started_remaining_tokens"] == 8192
         if truncated_closeout in {"review", "all"}:
             assert orchestrator.state.skeptic_review is None
+        else:
+            pass
         if truncated_closeout in {"evidence", "all"}:
             assert not any(e.tool == "finalize_probe_evidence" for e in orchestrator.state.tool_events)
+        else:
+            pass
         saved = json.loads(orchestrator.persist().run_json.read_text())
         assert sum(turn["usage"]["output_tokens"] for turn in saved["history"]) == 32768
 
@@ -406,6 +424,8 @@ def test_closeout_rejects_missing_or_insufficient_shared_budget(monkeypatch, bud
     monkeypatch.setenv("AGENTIC_DEBATE_BUDGET_CLOSEOUT", "1")
     if budget is not None:
         monkeypatch.setenv("AGENTIC_TOTAL_OUTPUT_TOKEN_BUDGET", budget)
+    else:
+        pass
     monkeypatch.setattr(openai, "OpenAI", lambda **kwargs: pytest.fail("SDK should not be constructed"))
     with pytest.raises(ValueError, match="requires a total output budget > 8192"):
         build_llm_client(provider="fireworks")

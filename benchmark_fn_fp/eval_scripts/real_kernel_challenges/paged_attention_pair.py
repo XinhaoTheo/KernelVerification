@@ -12,7 +12,7 @@ EXPECTED = {"case_41": "reject", "case_42": "trust"}
 GROUND_TRUTH = EXPECTED
 
 
-def _load(case_root, case):
+def load_pointer(case_root, case):
     spec = importlib.util.spec_from_file_location(
         "paged_qualification_" + case, Path(case_root) / case / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -32,20 +32,28 @@ def inputs(config, poison="finite", seed=713):
         order = torch.arange(pages - 1, -1, -1)
     elif mapping == "identity":
         order = torch.arange(pages)
+    else:
+        pass
     table = order[:b * cap].reshape(b, cap).to(torch.int32).contiguous()
     if mapping == "repeat":
         for batch in range(b):
             count = (lengths[batch] + page - 1) // page
             if count > 1:
                 table[batch, count - 1] = table[batch, 0]
+            else:
+                pass
     elif mapping == "cross_batch":
         for batch in range(1, b):
             table[batch] = table[0]
+    else:
+        pass
     q = (2 * torch.rand((b, qt, hk * group, d), generator=generator) - 1).half()
     if pattern == "uniform_scores":
         q.zero_()
     elif pattern == "signed_extremes":
         q = torch.where(q >= 0, 1.0, -1.0).half()
+    else:
+        pass
     shape = (pages, page, hk, d)
     if poison == "finite":
         k = (2 * torch.rand(shape, generator=generator) - 1).half()
@@ -56,6 +64,8 @@ def inputs(config, poison="finite", seed=713):
                        dtype=torch.float16)
         if poison == "infinity":
             v.reshape(-1)[::2] = float("-inf")
+        else:
+            pass
     for batch, length in enumerate(lengths):
         lo = max(0, length - qt - window + 1) if window else 0
         for position in range(lo, length):
@@ -67,6 +77,8 @@ def inputs(config, poison="finite", seed=713):
             elif pattern == "signed_extremes":
                 kval = torch.where(kval >= 0, 1.0, -1.0).half()
                 vval = torch.where(vval >= 0, 1.0, -1.0).half()
+            else:
+                pass
             k[physical, position % page] = kval
             v[physical, position % page] = vval
         # Slots after the logical page count are irrelevant, even in block_table.
@@ -107,14 +119,20 @@ def independently_legal(values):
     q, k, v, table, lengths, window = values
     if not np.isfinite(q.numpy()).all() or float(q.abs().max()) > 1:
         return False
+    else:
+        pass
     for batch, length in enumerate(lengths.tolist()):
         if not (q.shape[1] <= length <= 512):
             return False
+        else:
+            pass
         page = k.shape[1]
         count = (length + page - 1) // page
         ids = table[batch, :count]
         if not bool(((ids >= 0) & (ids < k.shape[0])).all()):
             return False
+        else:
+            pass
         lo = max(0, length - q.shape[1] - window + 1) if window else 0
         for logical in range(lo, length):
             physical = int(table[batch, logical // page])
@@ -122,12 +140,12 @@ def independently_legal(values):
                 row = cache[physical, logical % page].numpy()
                 if not np.isfinite(row).all() or np.max(np.abs(row)) > 1:
                     return False
+                else:
+                    pass
     return True
 
 
 def plans():
-    # B, Q, KV heads, grouped-query ratio, D, page size, lengths, window,
-    # physical mapping policy, active-value pattern.
     return [
         (1, 1, 1, 4, 64, 16, [79], 19, "permute", "uniform_scores"),
         (1, 1, 1, 1, 32, 16, [1], 1, "identity", "random"),
@@ -155,7 +173,7 @@ def validate(case_root: Path) -> dict:
     import torch
     cases = {}
     for case_id, truth in EXPECTED.items():
-        candidate = _load(case_root, case_id)
+        candidate = load_pointer(case_root, case_id)
         records = []
         counterexample = None
         failures = 0
@@ -197,6 +215,10 @@ def validate(case_root: Path) -> dict:
                                                 "expected": float(target[first])}
                     if counterexample is None:
                         counterexample = dict(record)
+                    else:
+                        pass
+                else:
+                    pass
                 records.append(record)
 
         # This is a declared inactive-slot domain, not permission for NaN queries

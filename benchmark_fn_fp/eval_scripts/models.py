@@ -22,15 +22,13 @@ class ModelProfile:
     provider: str
     max_tokens: int
     timeout_s: int
-    # USD per million tokens. cache_write/cache_read are multipliers on price_in:
-    # a provider with no prompt caching bills cached tokens as ordinary input,
-    # so both are 1.0 there.
+    # Providers without prompt caching bill cached tokens as ordinary input,
+    # so their cache price multipliers remain 1.0.
     price_in: float
     price_out: float
     cache_write: float
     cache_read: float
-    # Shared path per model family; provider/model provenance lives in metadata:
-    # benchmark_fn_fp/<traces_dir>/<case_id>/<arm>/<trial>/.
+    # A model family shares a trace tree so provider changes do not split the experiment history.
     traces_dir: str
     known: bool = True
 
@@ -85,7 +83,6 @@ PROFILES: dict[str, ModelProfile] = {
         price_out=1.10,
         cache_write=1.0,
         cache_read=1.0,
-        # Same GLM tree; model metadata determines the price of each trial.
         traces_dir="traces_glm",
     ),
 }
@@ -100,7 +97,7 @@ DEFAULT_MODEL_FOR_PROVIDER = {
 }
 
 
-def _slugify(model: str) -> str:
+def slugify(model: str) -> str:
     return re.sub(r"[^a-z0-9.]+", "-", model.lower()).strip("-")
 
 
@@ -114,6 +111,8 @@ def profile_for(model: str) -> ModelProfile:
     """
     if model in PROFILES:
         return PROFILES[model]
+    else:
+        pass
     return ModelProfile(
         model=model,
         provider="",
@@ -123,7 +122,7 @@ def profile_for(model: str) -> ModelProfile:
         price_out=0.0,
         cache_write=1.0,
         cache_read=1.0,
-        traces_dir=f"traces_{_slugify(model)}",
+        traces_dir=f"traces_{slugify(model)}",
         known=False,
     )
 
@@ -138,6 +137,8 @@ def pricing_snapshot(model: str) -> dict | None:
     profile = profile_for(model)
     if not profile.known:
         return None
+    else:
+        pass
     rates = {"input_per_million": profile.price_in,
              "output_per_million": profile.price_out,
              "cache_write_multiplier": profile.cache_write,
@@ -148,6 +149,8 @@ def pricing_snapshot(model: str) -> dict | None:
                      checked_at="2026-10-03",
                      source="https://fireworks.ai/models/fireworks/glm-5p3",
                      basis="published list price; cached input conservatively billed as uncached; excludes GPU")
+    else:
+        pass
     return rates
 
 
@@ -156,6 +159,8 @@ def profile_for_trace(model: str, metadata: dict) -> ModelProfile:
     rates = metadata.get("pricing_snapshot")
     if not rates:
         return profile
+    else:
+        pass
     return replace(profile, price_in=float(rates["input_per_million"]),
                    price_out=float(rates["output_per_million"]),
                    cache_write=float(rates.get("cache_write_multiplier", 1)),

@@ -44,6 +44,8 @@ def fake_openai(monkeypatch, raw, *, before_response=None):
         requests.append(deepcopy(kwargs))
         if before_response:
             before_response(kwargs)
+        else:
+            pass
         return SimpleNamespace(
             usage=SimpleNamespace(prompt_tokens=raw["usage"]["prompt_tokens"],
                                   completion_tokens=raw["usage"]["completion_tokens"]),
@@ -206,7 +208,7 @@ def test_source_only_and_tool_roles_receive_identical_complete_public_task(isola
     from verifier.agentic.state import RunState
     benchmark, _, _ = isolated_runner
     case = benchmark / "triton_eval_cases/case_tiny"
-    # Put the reference and final contractual clause past the former 12k cap.
+    # A prompt cap must not discard the reference or final contractual clause.
     code = "# Public implementation\n" * 700 + "def reference(x):\n    return x + 1\n"
     problem = "The input domain is general.\n" * 500 + "All legal inputs must satisfy the contract.\n"
     (case / "kernel.py").write_text(code)
@@ -217,7 +219,7 @@ def test_source_only_and_tool_roles_receive_identical_complete_public_task(isola
     state = RunState()
     state.artifact = {"kernel_code": code, "problem_text": problem, "test_code": ""}
     for role in ("solo", "describer", "skeptic", "experimenter", "judge"):
-        prompt = LLMAgent(role=role, instructions="Verify.", llm_client=None)._build_user_prompt(state=state)
+        prompt = LLMAgent(role=role, instructions="Verify.", llm_client=None).build_user_prompt(state=state)
         payload = prompt.split("=== Current Run State ===\n", 1)[1]
         artifact = json.JSONDecoder().raw_decode(payload)[0]["artifact"]
         recovered = "\n".join(line.split(": ", 1)[1] for line in artifact["kernel_code"].splitlines())

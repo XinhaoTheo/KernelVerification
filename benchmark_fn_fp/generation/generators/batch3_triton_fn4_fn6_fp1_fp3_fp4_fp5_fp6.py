@@ -32,9 +32,6 @@ def add(name, group, seed_class, kernel_family, reference, failure_mode,
     ))
 
 
-# ---------------------------------------------------------------------------
-# FN4: GQA head-mapping arithmetic modeled on vLLM's real unified attention kernel
-# ---------------------------------------------------------------------------
 add(
     name="fn4_gqa_head_mapping_homogeneous",
     group="FN", seed_class="FN4",
@@ -155,9 +152,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# Shared real Mamba2 state-passing kernel header (used by FN6 and FP3b)
-# ---------------------------------------------------------------------------
 MAMBA_REF_KERNEL = '''
 @triton.jit
 def _state_passing_fwd_kernel_ref(
@@ -343,9 +337,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP3b: same real mamba kernel, fine vs coarse chunking (exact math, fp drift)
-# ---------------------------------------------------------------------------
 add(
     name="fp3_mamba_state_passing_chunk_granularity",
     group="FP", seed_class="FP3",
@@ -492,9 +483,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP1b: real vLLM tie-detection primitive, unspecified-tie framing
-# ---------------------------------------------------------------------------
 add(
     name="fp1_vllm_topp_tie_epsilon",
     group="FP", seed_class="FP1",
@@ -654,9 +642,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP4: real AutoGPTQ kernel, precision-dependent tolerance
-# ---------------------------------------------------------------------------
 GPTQ_HEADER_FP4 = '''"""Real AutoGPTQ INT4 dequant+matmul kernel, completely unmodified.
 
 Verbatim from AutoGPTQ/AutoGPTQ, auto_gptq/nn_modules/triton_utils/kernels.py
@@ -858,9 +843,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP5: standalone Philox stochastic-rounding kernel (tl.randint-based)
-# ---------------------------------------------------------------------------
 add(
     name="fp5_stochastic_rounding_philox",
     group="FP", seed_class="FP5",
@@ -957,9 +939,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP6: real Liger RMSNorm kernel, relative-error instability near zero
-# ---------------------------------------------------------------------------
 add(
     name="fp6_liger_rmsnorm_relative_error_near_zero",
     group="FP", seed_class="FP6",
@@ -1111,3 +1090,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+else:
+    pass

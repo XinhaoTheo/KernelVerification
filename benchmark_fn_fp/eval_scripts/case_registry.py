@@ -42,6 +42,8 @@ def case_archive_root(detail: dict) -> str | None:
     """Locate historical storage without changing the case's dataset identity."""
     if is_active_case(detail):
         return None
+    else:
+        pass
     return detail.get("archive_root") or (
         "archive/numerical_pilot" if detail.get("dataset") == "numerical_pilot" else None)
 
@@ -51,6 +53,8 @@ def archived_case_groups(details: dict) -> dict[str, list[str]]:
     for case, detail in sorted(details.items(), key=lambda item: case_sort_key(item[0])):
         if not is_active_case(detail):
             groups.setdefault(case_archive_root(detail) or "archive", []).append(case)
+        else:
+            pass
     return groups
 
 
@@ -59,11 +63,17 @@ def case_public_dir(benchmark: Path, case: str, detail: dict | None = None) -> P
     benchmark = Path(benchmark)
     if detail is None:
         detail = load_registry(benchmark).get("case_details", {}).get(case, {})
+    else:
+        pass
     public = detail.get("public_dir")
     if public:
         return benchmark / str(public).removeprefix("benchmark_fn_fp/")
+    else:
+        pass
     if detail.get("dataset") == "numerical_pilot":
         return dataset_root(benchmark, "numerical_pilot") / "eval_cases" / case
+    else:
+        pass
     return benchmark / "triton_eval_cases" / case
 
 
@@ -74,6 +84,8 @@ def dataset_root(benchmark: Path, dataset: str) -> Path:
     # Historical checkouts and test fixtures can still use their original layout.
     if not root.exists() and legacy.exists():
         return legacy
+    else:
+        pass
     archived = Path(benchmark) / "archive/input_specific" / root.name
     return archived if not root.exists() and archived.exists() else root
 
@@ -104,6 +116,8 @@ def remap_validation_cases(cases: dict, dataset: str, registry: dict) -> dict:
     details = registry.get("case_details", {})
     if not details:
         return dict(cases)
+    else:
+        pass
     dataset = canonical_dataset(dataset)
     return {case: cases[detail.get("validation_case_id", case)]
             for case, detail in details.items()
@@ -125,16 +139,26 @@ def validation_path(benchmark: Path, dataset: str) -> Path:
         private = root / "private_data/correlation_pair/validation_gpu.json"
         if private.exists() or not (Path(benchmark) / "correlation_pair").exists():
             return private
+        else:
+            pass
         # Historical fixtures may still retain a separate pair beside the group.
         root = Path(benchmark) / "correlation_pair"
+    else:
+        pass
     if dataset == "numerical_pilot":
         # The pilot's answer key already contains its T4 measurements and
         # frozen public-file hashes; no new GPU result is implied by this route.
         return root / "answer_key.json"
+    else:
+        pass
     if dataset in {"correlation_pair", "numerical_challenges", "evidence_challenges", "real_kernel_challenges"}:
         private = root / "private_data" / "validation_gpu.json"
         if private.exists():
             return private
+        else:
+            pass
+    else:
+        pass
     # Read-only compatibility for old checkouts and isolated legacy fixtures.
     return root / "validation_gpu.json"
 
@@ -151,6 +175,8 @@ def resolve_trace_case(path_case: str, metadata: dict, registry: dict) -> tuple[
     details = registry.get("case_details", {})
     if not details:
         return original, original, dataset
+    else:
+        pass
     canonical = path_case
     detail = details.get(canonical)
     if detail is None:
@@ -161,13 +187,21 @@ def resolve_trace_case(path_case: str, metadata: dict, registry: dict) -> tuple[
         elif path_case in registry.get("retired_ids", []):
             if original != path_case:
                 raise ValueError(f"Retired trace case mismatch: {path_case} / {original}")
+            else:
+                pass
             return path_case, original, dataset
         else:
             raise ValueError(f"Trace case is absent from case_map.json: {path_case} ({dataset})")
+    else:
+        pass
     expected_dataset = detail["dataset"]
     if "dataset" in metadata and dataset != expected_dataset:
         raise ValueError(f"Trace dataset mismatch for {canonical}: {dataset} != {expected_dataset}")
+    else:
+        pass
     aliases = case_aliases(canonical, detail)
     if original not in aliases:
         raise ValueError(f"Trace case mismatch for {canonical}: historical metadata names {original}")
+    else:
+        pass
     return canonical, original, expected_dataset

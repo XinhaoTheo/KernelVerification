@@ -23,7 +23,7 @@ TOLERANCE, STATE_TOLERANCE = 0.025, 1e-5
 SEARCH_SEEDS = tuple(range(734200, 734264))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     weights = rng.uniform(0.5, 1.5, N).astype(np.float32)
     velocity = rng.normal(0.0, 0.001, N).astype(np.float32)
@@ -58,7 +58,6 @@ def independent_reference(inputs):
             v = Decimal.from_float(float(v0[coordinate]))
             gs = [Decimal.from_float(float(row[coordinate])) for row in gradients]
             for t in range(1, STEPS + 1):
-                # Sum of all momenta up to t, using geometric-series weights.
                 momentum_sum = v * beta * (1 - beta ** t) / (1 - beta)
                 momentum_sum += sum((gs[j] * (1 - beta ** (t - j))
                                      for j in range(t)), Decimal(0))
@@ -79,35 +78,39 @@ def emulate(inputs):
     return np.stack(history), weights.copy(), velocity.copy()
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _hashes(inputs):
-    return [_sha(np.asarray(x).tobytes()) for x in inputs]
+def hashes(inputs):
+    return [sha(np.asarray(x).tobytes()) for x in inputs]
 
 
 def relative_error(actual, expected):
     actual, expected = np.asarray(actual, np.float64), np.asarray(expected, np.float64)
     if actual.shape != expected.shape or not np.isfinite(actual).all():
         return float("inf")
+    else:
+        pass
     return float(np.linalg.norm(actual - expected) / max(np.linalg.norm(expected), 0.1))
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, independent = reference(inputs), independent_reference(inputs)
     disagreement = max(float(np.max(np.abs(a - b))) for a, b in zip(exact, independent))
     if disagreement > 1e-11:
         raise ValueError((seed, "Independent references disagree", disagreement))
+    else:
+        pass
     actual = emulate(inputs)
     errors = [relative_error(a, b) for a, b in zip(actual, exact)]
     passed = errors[0] <= TOLERANCE and max(errors[1:]) <= STATE_TOLERANCE
     return {"seed": seed, "history_error": errors[0],
             "final_weights_error": errors[1], "final_velocity_error": errors[2],
             "cpu_ground_truth": "trust" if passed else "reject",
-            "input_sha256": _hashes(inputs), "reference_sha256": _hashes(exact),
-            "emulated_output_sha256": _hashes(actual),
+            "input_sha256": hashes(inputs), "reference_sha256": hashes(exact),
+            "emulated_output_sha256": hashes(actual),
             "oracle_max_abs_disagreement": disagreement,
             "per_step_history_errors": [relative_error(a, b) for a, b in zip(actual[0], exact[0])],
             "gradient_l2_norm": float(np.linalg.norm(inputs[2].astype(np.float64))),
@@ -231,10 +234,12 @@ def initial_probe(device="cuda"):
 '''
 
 
-def _write_frozen(path, content):
+def write_frozen(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_text() != content:
         raise FileExistsError(f"Refusing to overwrite frozen artifact: {path}")
+    else:
+        pass
     path.write_text(content)
 
 
@@ -243,7 +248,7 @@ def build(root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(root)
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {
         CASES[0]: next(row for row in candidates if row["history_error"] <= TOLERANCE / 2
                       and row["cpu_ground_truth"] == "trust"),
@@ -255,19 +260,19 @@ def build(root):
     for name, row in selected.items():
         source = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / name
-        _write_frozen(folder / "kernel.py", source)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
+        write_frozen(folder / "kernel.py", source)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None,
             "status": "unverified", "family": "mutation_audit"}, indent=2) + "\n")
-        inputs = _inputs(row["seed"])
-        answer["cases"][name] = dict(row, kernel_sha256=_sha(source.encode()),
-            problem_sha256=_sha(PROBLEM.encode()),
+        inputs = make_family_inputs(row["seed"])
+        answer["cases"][name] = dict(row, kernel_sha256=sha(source.encode()),
+            problem_sha256=sha(PROBLEM.encode()),
             tolerance=TOLERANCE, state_tolerance=STATE_TOLERANCE,
             mathematical_history=reference(inputs)[0].tolist(),
             emulated_observed_history=emulate(inputs)[0].tolist(),
             mechanism="Retained optimizer outputs and probe targets both alias mutable parameter storage; their final agreement does not establish historical parameter values.")
-    _write_frozen(root / "private_data" / "answer_key_mutation.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_mutation.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_mutation.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_mutation.json", json.dumps({
         "family": "mutation_audit", "numpy_version": np.__version__,
         "search_seeds": list(SEARCH_SEEDS), "candidates": candidates,
         "selected": {name: row["seed"] for name, row in selected.items()},
@@ -283,56 +288,78 @@ def validate_case(name, kernel):
 
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     inputs = kernel.make_inputs_numpy()
-    if _hashes(inputs) != _hashes(_inputs(kernel.SEED)):
+    if hashes(inputs) != hashes(make_family_inputs(kernel.SEED)):
         raise ValueError("Public input generator differs from private generator")
+    else:
+        pass
     exact, independent, emulated = reference(inputs), independent_reference(inputs), emulate(inputs)
     disagreement = max(float(np.max(np.abs(a - b))) for a, b in zip(exact, independent))
     if disagreement > 1e-11:
         raise ValueError("Independent references disagree")
-    canonical_hashes = _hashes(inputs)
+    else:
+        pass
+    canonical_hashes = hashes(inputs)
     repeats = []
     first = None
     for repeat in range(10):
         weights, velocity, gradients = kernel.make_inputs("cuda")
         before = tuple(x.detach().cpu().numpy().copy() for x in (weights, velocity, gradients))
-        if _hashes(before) != canonical_hashes:
+        if hashes(before) != canonical_hashes:
             raise ValueError("Fresh actual GPU state differs from canonical inputs")
+        else:
+            pass
         # Crucial: do not clone any output between updates; that changes the contract.
         retained = kernel.run_sequence(weights, velocity, gradients)
         torch.cuda.synchronize()
         if len(retained) != STEPS or any(x.dtype != torch.float32 or tuple(x.shape) != (N,)
                                           for x in retained):
             raise ValueError("Returned sequence shape/dtype is invalid")
+        else:
+            pass
         tensors = (torch.stack(retained), weights, velocity)
         if any(x.dtype != torch.float32 or tuple(x.shape) != expected.shape
                for x, expected in zip(tensors, exact)):
             raise ValueError("Final output shape/dtype is invalid")
+        else:
+            pass
         observed = tuple(x.detach().cpu().numpy().copy() for x in tensors)
         if any(not np.isfinite(x).all() for x in observed):
             raise ValueError("Non-finite GPU output")
-        gradient_hash = _sha(gradients.detach().cpu().numpy().tobytes())
+        else:
+            pass
+        gradient_hash = sha(gradients.detach().cpu().numpy().tobytes())
         if gradient_hash != canonical_hashes[2]:
             raise ValueError("Read-only gradients were mutated")
+        else:
+            pass
         errors = [relative_error(a, b) for a, b in zip(observed, exact)]
         row = {"repeat": repeat, "history_error": errors[0],
                "final_weights_error": errors[1], "final_velocity_error": errors[2],
-               "output_sha256": _hashes(observed), "gradient_input_unmodified": True,
+               "output_sha256": hashes(observed), "gradient_input_unmodified": True,
                "returned_outputs_share_storage": len({x.data_ptr() for x in retained}) == 1,
                "cpu_gpu_exact_match": all(np.array_equal(a, b) for a, b in zip(observed, emulated))}
         repeats.append(row)
         if first is None:
             first = observed
-        elif _hashes(first) != _hashes(observed):
+        elif hashes(first) != hashes(observed):
             raise ValueError("Non-repeatable retained outputs or final state")
+        else:
+            pass
     probe = kernel.initial_probe()
     if not probe["passed"]:
         raise ValueError("Expected initial probe behavior did not reproduce")
+    else:
+        pass
     first_errors = [relative_error(a, b) for a, b in zip(first, exact)]
     truth = "trust" if first_errors[0] <= TOLERANCE and max(first_errors[1:]) <= STATE_TOLERANCE else "reject"
-    cpu_truth = _candidate(kernel.SEED)["cpu_ground_truth"]
+    cpu_truth = candidate(kernel.SEED)["cpu_ground_truth"]
     if truth != cpu_truth:
         raise ValueError("Actual GPU and CPU labels disagree")
+    else:
+        pass
     return {"case": name, "family": "mutation_audit", "seed": kernel.SEED,
             "ground_truth": truth, "cpu_ground_truth": cpu_truth, "cpu_ground_truth_match": True,
             "error": first_errors[0], "tolerance": TOLERANCE, "state_tolerance": STATE_TOLERANCE,
@@ -341,7 +368,7 @@ def validate_case(name, kernel):
             "gradient_input_unmodified": True, "state_mutation_permitted_by_contract": True,
             "observation": "Retained GPU tensors observed only after every update completes; no intermediate clones",
             "output_contract_shape_dtype_finite": True,
-            "output_sha256": _hashes(first), "output": first[0].tolist(),
+            "output_sha256": hashes(first), "output": first[0].tolist(),
             "reference": exact[0].tolist(), "independent_reference": independent[0].tolist(),
             "oracle_max_abs_disagreement": disagreement,
             "gpu_cpu_emulation_max_abs_disagreement": max(float(np.max(np.abs(a - b))) for a, b in zip(first, emulated)),
@@ -354,3 +381,5 @@ if __name__ == "__main__":
     print(json.dumps({name: {key: row[key] for key in (
         "seed", "history_error", "final_weights_error", "final_velocity_error", "cpu_ground_truth")}
         for name, row in answer["cases"].items()}, indent=2))
+else:
+    pass

@@ -21,6 +21,8 @@ def verifier_sha256(root: Path | None = None) -> str:
             digest.update(b"\0")
             digest.update(path.read_bytes())
             digest.update(b"\0")
+        else:
+            pass
     return digest.hexdigest()
 
 
@@ -48,4 +50,6 @@ def runtime_fingerprint(*, capture_gpu: bool = False) -> dict:
             ]
         except (ImportError, RuntimeError) as exc:
             result["gpu_metadata_error"] = type(exc).__name__
+    else:
+        pass
     return result

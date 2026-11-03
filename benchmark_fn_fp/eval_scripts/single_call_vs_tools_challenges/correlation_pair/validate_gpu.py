@@ -62,6 +62,8 @@ def main(cases: str = "case_105,case_106"):
         json.loads((private / "answer_key_cpu.json").read_text())["cases"])
     if not names or any(name not in cpu for name in names):
         raise ValueError("Pass validated case_105 and/or case_106 names")
+    else:
+        pass
     result = validate.remote(names)
     for name, row in result["cases"].items():
         assert row["input_sha256"] == cpu[name]["input_sha256"]

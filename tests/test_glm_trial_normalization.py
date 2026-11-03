@@ -14,6 +14,8 @@ def add_trial(root, name, *, created_at=None, case="case_01", arm="solo", verdic
             "model": "historical-model", "provider": "historical-provider"}
     if created_at is not None:
         meta["created_at"] = created_at
+    else:
+        pass
     (path / "trace_meta.json").write_text(json.dumps(meta, indent=4) + "\n")
     (path / "run.json").write_text(json.dumps({"trial": name, "verdict": verdict}))
     (path / "transcript.md").write_bytes(b"Old raw transcript\n\n  \xff")
@@ -29,7 +31,7 @@ def snapshot(root):
 def save_plan(root, tmp_path):
     plan = migration.build_plan(root)
     path = tmp_path / "plan.json"
-    migration._write_plan(path, plan)
+    migration.write_plan(path, plan)
     return path, plan
 
 
@@ -62,6 +64,8 @@ def test_existing_r1_collision_preserves_raw_and_metadata_provenance(tmp_path):
         for name in row["original_sha256"]:
             if name != "trace_meta.json":
                 assert (root / row["destination"] / name).read_bytes() == before[row["source"] + "/" + name]
+            else:
+                pass
         meta = json.loads((root / row["destination"] / "trace_meta.json").read_text())
         assert meta["trial"] == row["trial"]
         assert meta["original_trial"] == Path(row["source"]).name
@@ -122,7 +126,7 @@ def test_interrupted_rename_resumes_without_collision_or_raw_changes(tmp_path, m
     add_trial(root, "r1", created_at="2026-09-30")
     add_trial(root, "legacy")
     path, plan = save_plan(root, tmp_path)
-    move = migration._move
+    move = migration.move
     calls = 0
 
     def interrupted(source, dest):
@@ -130,15 +134,17 @@ def test_interrupted_rename_resumes_without_collision_or_raw_changes(tmp_path, m
         calls += 1
         if calls == fail_at:
             raise OSError("simulated interrupted migration")
+        else:
+            pass
         move(source, dest)
 
-    monkeypatch.setattr(migration, "_move", interrupted)
+    monkeypatch.setattr(migration, 'move', interrupted)
     with pytest.raises(OSError, match="simulated"):
         migration.apply_plan(root, path)
     assert json.loads(path.read_text())["status"] == "in_progress"
     with pytest.raises(ValueError, match="resumed"):
         migration.main(["--benchmark-dir", str(root), "--plan", str(path)])
-    monkeypatch.setattr(migration, "_move", move)
+    monkeypatch.setattr(migration, 'move', move)
     migration.apply_plan(root, path)
     for row in plan["runs"]:
         actual = migration.file_hashes(root / row["destination"])
@@ -157,7 +163,7 @@ def test_refuses_symlink_payload_and_plan_path_escape(tmp_path):
     (trial / "alias").unlink()
     path, plan = save_plan(root, tmp_path)
     plan["runs"][0]["destination"] = "../../outside"
-    migration._write_plan(path, plan)
+    migration.write_plan(path, plan)
     before = snapshot(root)
     with pytest.raises(ValueError, match="Invalid manifest"):
         migration.apply_plan(root, path)
@@ -174,6 +180,8 @@ def test_interrupted_metadata_write_resumes_and_keeps_original_audit(tmp_path, m
     def interrupted(source, dest):
         if source.name == ".metadata_000001.tmp":
             raise OSError("simulated metadata interruption")
+        else:
+            pass
         return replace(source, dest)
 
     monkeypatch.setattr(Path, "replace", interrupted)

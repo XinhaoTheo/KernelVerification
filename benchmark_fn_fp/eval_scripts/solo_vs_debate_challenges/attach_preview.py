@@ -19,6 +19,8 @@ def main(path):
     preview = json.loads(source.read_text())
     if preview.get("failures"):
         raise ValueError("Do not publish a failed preview")
+    else:
+        pass
     frozen = json.loads((ROOT / "private_data" / "validation_gpu.json").read_text()).get("cases", {}) if (
         ROOT / "private_data" / "validation_gpu.json").exists() else {}
     frozen = canonical_case_rows(ROOT, "evidence_challenges", frozen)
@@ -29,22 +31,34 @@ def main(path):
     preview_cases = preview["cases"]
     if not preview_cases.keys() <= known:
         preview_cases = canonical_case_rows(ROOT, "evidence_challenges", preview_cases)
+    else:
+        pass
     changes = []
     for name, row in preview_cases.items():
         if name in frozen or (ROOT.parent / "traces_glm" / name).exists():
             raise ValueError(f"Cannot amend frozen or evaluated case: {name}")
+        else:
+            pass
         path = ROOT.parent / "triton_eval_cases" / name / "problem.txt"
         old = path.read_text()
         if MARKER in old:
             raise ValueError(f"Initial results already attached: {name}")
+        else:
+            pass
         if hashlib.sha256(old.encode()).hexdigest() != row["problem_sha256"]:
             raise ValueError(f"Preview source changed: {name}")
+        else:
+            pass
         text = old.rstrip() + MARKER + json.dumps(row["initial_probe"], indent=2) + "\n"
         if len(text) > 12000:
             raise ValueError(f"Contract exceeds existing prompt limit: {name}")
+        else:
+            pass
         owners = [p for p, rows in current_keys.items() if name in rows]
         if len(owners) != 1:
             raise ValueError(f"Ambiguous CPU key: {name}")
+        else:
+            pass
         changes.append((name, path, text, owners[0], row["problem_sha256"]))
     provenance = []
     for name, path, text, owner, before in changes:
@@ -65,3 +79,5 @@ def main(path):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+else:
+    pass

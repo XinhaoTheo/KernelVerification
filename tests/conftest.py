@@ -25,6 +25,6 @@ _AGENTIC_ENV_VARS = (
 
 
 @pytest.fixture(autouse=True)
-def _isolate_agentic_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def isolate_agentic_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in _AGENTIC_ENV_VARS:
         monkeypatch.delenv(name, raising=False)

@@ -154,7 +154,6 @@ after downstream averaging.
 
 Both run as real Triton kernels on GPU.
 ''',
-    kernel_py=NSA_BITONIC_HEADER + nsa_compare_and_swap(">"),  # real, UNMODIFIED fla-org operator
     test_py='''import os
 import sys
 
@@ -316,7 +315,6 @@ lower-index-wins tie contract via `>=`. The real kernel's actual tie-break
 (higher index wins) misroutes the one tied token, invisible once diluted
 into the batch-mean pooled output.
 ''',
-    kernel_py=NSA_BITONIC_HEADER + nsa_compare_and_swap(">"),  # real, UNMODIFIED fla-org operator
     test_py='''import os
 import sys
 
@@ -825,3 +823,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+else:
+    pass

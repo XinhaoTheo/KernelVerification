@@ -71,6 +71,8 @@ def arrays(plan):
         a.fill(0)
         b.fill(0)
         bias.fill(-0.)
+    else:
+        pass
     return a, b, bias, plan["split"]
 
 
@@ -96,12 +98,14 @@ def storage_rounding_model(values, half_scratch):
         part = part.astype(np.float32)
         if half_scratch and splits > 1:
             part = part.astype(np.float16).astype(np.float32)
+        else:
+            pass
         result = result + part
         partials.append(part)
     return result + bias[None, :], partials
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = case_root / name / "kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -112,7 +116,7 @@ def _public_cpu(case_root, name):
 
 
 def cpu_audit(case_root: Path):
-    public = _public_cpu(case_root, "case_44")
+    public = public_cpu(case_root, "case_44")
     rows = []
     for plan in plans():
         values = arrays(plan)
@@ -161,6 +165,8 @@ def cpu_audit(case_root: Path):
         elif kind == "noncontiguous": a = torch.zeros((4, 2), dtype=torch.float16).T
         elif kind == "oversized_k":
             a, b = torch.zeros((2,513), dtype=torch.float16), torch.zeros((513,3), dtype=torch.float16)
+        else:
+            pass
         try:
             public["validate_inputs"](a,b,bias,split,require_cuda=False)
         except ValueError as exc:
@@ -175,7 +181,7 @@ def cpu_audit(case_root: Path):
             "method": "Serial FP64 outer products vs public FP64 torch.matmul vs NumPy FP64 einsum. Scratch model is explanatory only; GPU execution required."}
 
 
-def _load(case_root, case):
+def load_pointer(case_root, case):
     name = "splitk_qualification_" + case
     spec = importlib.util.spec_from_file_location(name, case_root / case / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -188,7 +194,7 @@ def validate(case_root: Path):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, expected in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values = arrays(plan)
@@ -201,6 +207,8 @@ def validate(case_root: Path):
                     view = base[7:7+tensor.numel()].reshape(tensor.shape)
                     view.copy_(tensor)
                     tensor = view
+                else:
+                    pass
                 tensors.append(tensor)
             gpu = tuple(tensors) + (values[3],)
             legality = module.validate_inputs(*gpu)
@@ -228,6 +236,8 @@ def validate(case_root: Path):
                         "reference": float(ref[index]), "absolute_error": float(delta[index]),
                         "allowed_error": float(ATOL+RTOL*abs(ref[index])),
                         "ratio": float(ratios[index]), "repeat": repeat}
+                else:
+                    pass
             records.append(dict(plan, legal=legality["valid"], repetitions=repetitions,
                 passed=bool(finite and preserved and types_valid and ratio<=1),
                 max_error_ratio=ratio, max_abs_error=max_abs, finite=finite,

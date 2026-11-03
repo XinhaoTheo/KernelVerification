@@ -35,14 +35,18 @@ def independent_reference(values):
             value = float(row[j])
             if value > best:
                 best, winner = value, j
+            else:
+                pass
         result[r] = winner
     return result
 
 
-def _ranks(bits, canonicalize):
+def compute_ranks(bits, canonicalize):
     raw = np.asarray(bits, dtype=np.uint16).astype(np.uint32)
     if canonicalize:
         raw = np.where((raw & 0x7fff) == 0, 0, raw).astype(np.uint32)
+    else:
+        pass
     return raw ^ np.where((raw & 0x8000) != 0, 0xffff, 0x8000).astype(np.uint32)
 
 
@@ -54,7 +58,7 @@ def key_audit():
     equal = ordered_values[1:] == ordered_values[:-1]
     variants = {}
     for name, canonicalize in (("case_71", True), ("case_72", False)):
-        ranks = _ranks(ordered_bits, canonicalize)
+        ranks = compute_ranks(ordered_bits, canonicalize)
         differences = np.diff(ranks.astype(np.int64))
         strict_errors = (~equal) & (differences <= 0)
         equal_errors = equal & (differences != 0)
@@ -113,8 +117,7 @@ def plans():
              for style in ("adjacent_forward","adjacent_reverse")]
     rows += [dict(style="signed_zero_ties",m=4,n=n,seed=144102,offset=5)
              for n in (2,3,31,32,33,127,128,129,255,256,257,1023,1024,1025,4095,4096)]
-    # Across these disjoint row batches, put the first of two equal maxima
-    # at each possible column except the last, which has no later contender.
+    # Equal maxima must exercise every possible first position to verify the tie-break rule.
     rows += [dict(style="all_tie_positions",m=min(64,4095-start),n=4096,
                   start=start,seed=144103,offset=1)
              for start in range(0,4095,64)]
@@ -141,6 +144,8 @@ def arrays(plan):
         result = np.column_stack((ordered[:-1],ordered[1:]))
         if style.endswith("reverse"):
             result = result[:,::-1].copy()
+        else:
+            pass
     elif style == "signed_zero_ties":
         result = np.full((m,n),-1,dtype=np.float16)
         result[0,0],result[0,-1] = -0.0,0.0
@@ -162,7 +167,7 @@ def arrays(plan):
     return result
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = Path(case_root)/name/"kernel.py"
     tree = ast.parse(path.read_text())
     functions = [node for node in tree.body if isinstance(node,ast.FunctionDef)
@@ -175,7 +180,7 @@ def _public_cpu(case_root, name):
 def cpu_audit(case_root):
     audit = key_audit()
     rows = []
-    public = {name:_public_cpu(case_root,name) for name in EXPECTED}
+    public = {name:public_cpu(case_root,name) for name in EXPECTED}
     for plan in plans():
         values = arrays(plan)
         target = independent_reference(values)
@@ -189,7 +194,7 @@ def cpu_audit(case_root):
     raw = witness.view(np.uint16)
     candidate_winners = {}
     for name,canonicalize in (("case_71",True),("case_72",False)):
-        ranks = _ranks(raw,canonicalize).astype(np.uint64)
+        ranks = compute_ranks(raw,canonicalize).astype(np.uint64)
         ties = np.uint64(0xffffffff)-np.arange(2,dtype=np.uint64)
         packed = (ranks << np.uint64(32)) | ties
         candidate_winners[name] = int(np.argmax(packed[0]))
@@ -201,7 +206,7 @@ def cpu_audit(case_root):
             "scope":"CPU arithmetic/reference qualification; GPU execution is still required before freezing implementation labels."}
 
 
-def _load(case_root,name):
+def load_pointer(case_root,name):
     spec = importlib.util.spec_from_file_location("packed_argmax_"+name,Path(case_root)/name/"kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -213,7 +218,7 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     for name,label in EXPECTED.items():
-        module = _load(case_root,name)
+        module = load_pointer(case_root,name)
         records = []
         for plan in plans():
             values = arrays(plan)
@@ -243,6 +248,8 @@ def validate(case_root):
                            "actual_selected_value":float(values[r,actual_index]) if 0<=actual_index<values.shape[1] else None,
                            "expected_bits":f"0x{int(values.view(np.uint16)[r,expected_index]):04x}",
                            "actual_selected_bits":f"0x{int(values.view(np.uint16)[r,actual_index]):04x}" if 0<=actual_index<values.shape[1] else None}
+            else:
+                pass
             records.append(dict(plan,legal=bool(legality["valid"]),passed=bool(correct.all() and preserved and fresh),
                                 rows_compared=len(target),mismatched_rows=int(mismatch.size),
                                 max_index_error=int(np.max(np.abs(actual-target))),

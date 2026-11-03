@@ -58,7 +58,7 @@ def cpu_audit(case_root):
     return core.cpu_audit(case_root, EXPECTED, reference_table(), ATOL, REFERENCE_BUDGET)
 
 
-def _inspect_ptx():
+def inspect_ptx():
     """Capture actual compiled arithmetic without exposing it to model arms.
 
     Called only inside the parent's GPU qualification, after core.validate has
@@ -113,7 +113,7 @@ def _inspect_ptx():
 
 def validate(case_root):
     result = core.validate(case_root, EXPECTED, reference_table(), "sine", ATOL, REFERENCE_BUDGET, seed=132000)
-    result["ptx_inspection"] = _inspect_ptx()
+    result["ptx_inspection"] = inspect_ptx()
     result["qualification_passed"] = result["qualification_passed"] and all(
         row["passed"] for row in result["ptx_inspection"].values())
     return result

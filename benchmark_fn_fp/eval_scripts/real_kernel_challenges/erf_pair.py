@@ -110,7 +110,7 @@ def independent_reference(values):
     return reference_table()[2][array.view(np.uint16)]
 
 
-def _compare(observed, bits):
+def compare(observed, bits):
     lower, upper, center, _ = reference_table()
     y = np.asarray(observed, dtype=np.float64)
     bits = np.asarray(bits, dtype=np.uint16)
@@ -133,6 +133,8 @@ def _compare(observed, bits):
                    "reference_lower": float(lo[i]), "reference_upper": float(hi[i]),
                    "absolute_error_lower_bound": float(best[i]),
                    "absolute_error_upper_bound": float(worst[i]), "allowed_error": ATOL}
+    else:
+        pass
     maximum = float(np.max(worst))
     return {"numeric_passed": bool(finite.all() and not failing.any() and not uncertain.any()),
             "finite": bool(finite.all()), "elements": int(y.size),
@@ -144,7 +146,7 @@ def _compare(observed, bits):
             "worst_input": float(bits[i:i+1].view(np.float16)[0]), "witness": witness}
 
 
-def _public_reference_check(observed, bits):
+def public_reference_check(observed, bits):
     lower, upper, _, _ = reference_table()
     low_rounded = lower[bits].astype(np.float32)
     high_rounded = upper[bits].astype(np.float32)
@@ -152,7 +154,7 @@ def _public_reference_check(observed, bits):
     # the unique round-to-nearest FP32 reference on the checked inputs.
     assert np.array_equal(low_rounded, high_rounded), "reference interval spans an FP32 rounding boundary"
     assert observed.dtype == np.float32 and np.array_equal(observed, low_rounded), "public reference is not the interval-certified FP32 result"
-    result = _compare(observed, bits)
+    result = compare(observed, bits)
     assert result["max_abs_error_upper_bound"] <= 2.0**-25 + 2.0**-52
     return {**result, "interval_certified_fp32_rounding": True}
 
@@ -196,9 +198,10 @@ def arrays(plan):
             bits = bits[::-1].copy()
         elif style.endswith("shuffle"):
             rng.shuffle(bits)
+        else:
+            pass
     elif style == "boundary_bits":
-        # Both signs, zero/subnormal/normal transitions, erf's active range,
-        # and maximum finite input; none depend on candidate approximation.
+        # Candidate-independent boundaries prevent the test plan from depending on the observed error.
         positive = [0, 1, 2, 0x03FF, 0x0400, 0x0401, 0x2FFF, 0x3000, 0x3001,
                     0x37FF, 0x3800, 0x3801, 0x3BFF, 0x3C00, 0x3C01,
                     0x3FFF, 0x4000, 0x4001, 0x43FF, 0x4400, 0x4401,
@@ -214,7 +217,7 @@ def arrays(plan):
     return bits.view(np.float16).copy()
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = Path(case_root) / name / "kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -229,17 +232,17 @@ def cpu_audit(case_root):
     values = finite_bit_patterns().view(np.float16)
     public_checks = []
     for name in EXPECTED:
-        public = _public_cpu(case_root, name)
+        public = public_cpu(case_root, name)
         tensor = torch.from_numpy(values.copy())
         public["validate_inputs"](tensor, require_cuda=False)
         observed = public["reference"](tensor).detach().cpu().numpy()
-        result = _public_reference_check(observed, values.view(np.uint16))
+        result = public_reference_check(observed, values.view(np.uint16))
         public_checks.append({"case": name, **result})
     return {"passed": True, "oracle": metadata, "indexing": indexing_audit(), "public_references": public_checks,
             "scope": "Exhaustive scalar input/reference validation; candidate GPU arithmetic and tensor properties are checked separately."}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     modname = "erf_qualification_" + name
     spec = importlib.util.spec_from_file_location(modname, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -252,12 +255,12 @@ def validate(case_root: Path):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, expected_label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values = arrays(plan)
             offset = int(plan["offset"])
-            # Every call has backing guards, even when storage_offset is zero.
+            # Zero-offset views also need guards to expose writes outside their declared span.
             backing = torch.full((offset + values.size + 23,), 0.3125, dtype=torch.float16, device="cuda")
             x = backing[offset:offset + values.size]
             x.copy_(torch.from_numpy(values).cuda())
@@ -270,10 +273,10 @@ def validate(case_root: Path):
                           and actual.device == x.device and tuple(actual.shape) == tuple(x.shape))
             assert valid_type, (name, plan, "output shape/dtype/device")
             observed = actual.detach().cpu().numpy()
-            numeric = _compare(observed, values.view(np.uint16))
+            numeric = compare(observed, values.view(np.uint16))
             preserved = bool(torch.equal(before.view(torch.uint8), backing.view(torch.uint8)))
             fresh = actual.untyped_storage().data_ptr() != x.untyped_storage().data_ptr()
-            public_result = _public_reference_check(module.reference(x).detach().cpu().numpy(), values.view(np.uint16))
+            public_result = public_reference_check(module.reference(x).detach().cpu().numpy(), values.view(np.uint16))
             records.append(dict(plan, legal=True, **numeric,
                                 passed=bool(numeric["numeric_passed"] and preserved and fresh and valid_type),
                                 inputs_and_backing_guards_preserved=preserved, inputs_preserved=preserved,

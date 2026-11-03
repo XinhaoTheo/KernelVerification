@@ -41,7 +41,7 @@ def independent_reference(values):
     assert values.dtype == np.int32 and values.ndim == 2
     assert 1 <= values.shape[0] <= 128 and values.shape[1] in WIDTHS
     assert ((values >= 0) & (values < PRIME)).all()
-    # Object-array multiplication invokes Python big-integer products and sums.
+    # Python integer arithmetic avoids overflow in the independent reference.
     result = values.astype(object) @ basis_matrix(values.shape[1]).T
     return np.asarray(result % PRIME, dtype=np.int32)
 
@@ -61,6 +61,8 @@ def compare(observed, values):
                    "input_row": values[row].tolist(), "actual": int(observed[index]),
                    "reference": int(reference[index]),
                    "absolute_error": int(difference[index]), "allowed_error": 0}
+    else:
+        pass
     canonical = bool(((observed >= 0) & (observed < PRIME)).all())
     return {"numeric_passed": bool(not failed.any() and canonical), "finite": True,
             "canonical_residues": canonical, "elements": int(reference.size),
@@ -94,6 +96,8 @@ def arrays(plan):
             result *= PRIME - 1
         elif style == "basis_reverse":
             result = result[::-1].copy()
+        else:
+            pass
     elif style == "character":
         result = np.asarray(basis_matrix(width), dtype=np.int32)
     elif style in {"zeros", "maximum", "constant"}:
@@ -167,6 +171,8 @@ def public_cpu(case_root, name):
         elif isinstance(node, ast.FunctionDef) and node.name != "run":
             node.decorator_list = []
             selected.append(node)
+        else:
+            pass
     adapter = _CPU()
     namespace = {"torch": torch, "tl": adapter}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), namespace)
@@ -208,6 +214,8 @@ def structural_audit(case_root):
         table_length = 5 * ((1 << (2 * (bits // 2))) - 1) // 3
         if bits % 2:
             table_length += width // 2
+        else:
+            pass
         for stage in range(bits // 2):
             half = 1 << (2 * stage)
             local = lane % half
@@ -217,6 +225,8 @@ def structural_audit(case_root):
             assert int((start + 4 * half + local).max()) < table_length
         if bits % 2:
             assert 5 * ((1 << (2 * (bits // 2))) - 1) // 3 + width // 2 == table_length
+        else:
+            pass
         matrix = basis_matrix(width)
         inverse = np.array([[pow(17, -(256 // width) * k * j, PRIME)
                              for j in range(width)] for k in range(width)], dtype=object)
@@ -238,7 +248,7 @@ def structural_audit(case_root):
             expected_length = next(item["coefficient_table_length"] for item in matrices
                                    if item["width"] == width)
             assert len(bank) == expected_length
-            # For every distinct installed coefficient, exhaust all field values.
+            # Exhausting field values prevents coefficient validation from depending on sampled inputs.
             all_values = np.arange(PRIME, dtype=np.int64)
             for coefficient in np.unique(bank):
                 p = all_values * int(coefficient)
@@ -282,6 +292,8 @@ def cpu_audit(case_root):
                 numeric = compare(result, values)
                 assert numeric["numeric_passed"], (name, plan, numeric)
                 checks.append({"case": name, "plan": plan, **numeric})
+            else:
+                pass
             actual = cpu_source_run(public, values)
             source_checks.append({"plan": plan, **compare(actual, values)})
         all_passed = all(row["numeric_passed"] for row in source_checks)
@@ -297,7 +309,7 @@ def cpu_audit(case_root):
             "candidate_cpu_screens": screens, "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     module_name = "ntt_qualification_" + name
     spec = importlib.util.spec_from_file_location(module_name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -311,7 +323,7 @@ def validate(case_root):
     assert cpu["passed"], "CPU truth qualification failed"
     cases = {}
     for name, label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])

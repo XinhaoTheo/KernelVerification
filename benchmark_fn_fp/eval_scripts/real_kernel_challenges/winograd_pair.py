@@ -88,6 +88,8 @@ class _Casts(ast.NodeTransformer):
         self.generic_visit(node)
         if isinstance(node.op, ast.FloorDiv):
             return ast.copy_location(ast.Call(func=ast.Name(id="_trunc_div", ctx=ast.Load()), args=[node.left, node.right], keywords=[]), node)
+        else:
+            pass
         return node
 
     def visit_Call(self, node):
@@ -97,10 +99,12 @@ class _Casts(ast.NodeTransformer):
                 and node.args[0].value.id == "tl"):
             return ast.copy_location(ast.Call(func=ast.Attribute(value=ast.Name(id="np", ctx=ast.Load()), attr="asarray", ctx=ast.Load()),
                                               args=[node.func.value], keywords=[ast.keyword(arg="dtype", value=node.args[0])]), node)
+        else:
+            pass
         return node
 
 
-def _source_cpu(case_root, name):
+def source_cpu(case_root, name):
     path = Path(case_root) / name / "kernel.py"
     tree = ast.parse(path.read_text())
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name != "run"]
@@ -112,6 +116,8 @@ def _source_cpu(case_root, name):
         if fn.name == "_tiles":
             fn.body.append(ast.Return(value=ast.Tuple(elts=[ast.Name(id=f"y{r}{c}", ctx=ast.Load())
                                                             for r in range(4) for c in range(4)], ctx=ast.Load())))
+        else:
+            pass
     module = ast.fix_missing_locations(_Casts().visit(ast.Module(body=functions, type_ignores=[])))
     namespace = {"np": np, "torch": torch, "tl": _TL,
                  "_trunc_div": lambda a, b: np.where(a >= 0, a // b, -((-a) // b))}
@@ -119,7 +125,7 @@ def _source_cpu(case_root, name):
     return namespace
 
 
-def _emulate(namespace, tiles, filters):
+def emulate_kernel(namespace, tiles, filters):
     batch = len(tiles)
     block = 1 << (batch - 1).bit_length()
     output = np.full(batch*16, -99999, dtype=np.int32)
@@ -130,7 +136,6 @@ def _emulate(namespace, tiles, filters):
 
 
 def arithmetic_audit():
-    # Actual candidate helper coefficients, after moving G denominators to A.
     data_l1, weight_l1, output_l1 = 10, 7, 48
     data_bound = 128 * data_l1**2
     weight_bound = 128 * weight_l1**2
@@ -151,7 +156,7 @@ def arithmetic_audit():
             ]}
 
 
-def _source_binding(case_root, name, namespace):
+def source_binding(case_root, name, namespace):
     path = Path(case_root) / name / "kernel.py"
     data = np.array([namespace["_data_transform"](*np.eye(6, dtype=np.int64)[i]) for i in range(6)]).T
     weight = np.array([namespace["_filter_transform"](*np.eye(3, dtype=np.int64)[i]) for i in range(3)]).T
@@ -166,7 +171,7 @@ def _source_binding(case_root, name, namespace):
     for node in products:
         expression = ast.unparse(node.value)
         assert expression.count(".to(tl.int64)") == 2 and " * " in expression
-    # Verify the three helpers are linear expressions with no conditional or nonlinear operation.
+    # Basis certification is valid only if each helper is linear.
     for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in {"_data_transform", "_filter_transform", "_output_transform"}]:
         for node in ast.walk(fn):
             assert not isinstance(node, (ast.If, ast.For, ast.While, ast.IfExp, ast.Call, ast.Pow, ast.Div, ast.FloorDiv))
@@ -174,6 +179,8 @@ def _source_binding(case_root, name, namespace):
                 def literal(value):
                     return isinstance(value, ast.Constant) or (isinstance(value, ast.UnaryOp) and isinstance(value.operand, ast.Constant))
                 assert literal(node.left) or literal(node.right)
+            else:
+                pass
     return {"kernel_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "data_matrix": data.tolist(), "filter_matrix": weight.tolist(), "scaled_output_matrix": inverse.tolist(),
             "source_helpers_are_integer_linear": True, "products_cast_to_int64": True,
@@ -197,6 +204,8 @@ def arrays(plan):
     filters = rng.integers(-128, 128, size=(batch, 3, 3), dtype=np.int16).astype(np.int8)
     if style == "basis":
         return basis_arrays()
+    else:
+        pass
     if style == "witness":
         tiles.fill(0); filters.fill(0)
         tiles[0, 1, 1] = 72
@@ -210,9 +219,11 @@ def arrays(plan):
         filters[1] = ((np.indices((3, 3)).sum(0) % 2) * 255 - 128).astype(np.int8)
         tiles[2].fill(127); filters[2].fill(127)
     elif style == "alias":
-        # Two contiguous views overlap in one backing storage. Their shapes differ.
+        # Overlapping views expose aliasing errors that independent allocations cannot.
         offset = plan["offset_w"] - plan["offset_x"]
         filters = tiles.ravel()[offset:offset+batch*9].reshape(batch, 3, 3).copy()
+    else:
+        pass
     return tiles, filters
 
 
@@ -222,9 +233,9 @@ def cpu_audit(case_root):
     reference = independent_reference(tiles, filters)
     cases = {}
     for name, expected in EXPECTED.items():
-        namespace = _source_cpu(case_root, name)
-        binding = _source_binding(case_root, name, namespace)
-        actual, numerator = _emulate(namespace, tiles, filters)
+        namespace = source_cpu(case_root, name)
+        binding = source_binding(case_root, name, namespace)
+        actual, numerator = emulate_kernel(namespace, tiles, filters)
         exact_identity = numerator == reference.astype(np.int64) * 576
         public = namespace["reference"](torch.from_numpy(tiles), torch.from_numpy(filters)).numpy()
         assert np.array_equal(public, reference)
@@ -236,15 +247,17 @@ def cpu_audit(case_root):
         for plan in plans():
             x, w = arrays(plan)
             target = independent_reference(x, w)
-            observed, num = _emulate(namespace, x, w)
+            observed, num = emulate_kernel(namespace, x, w)
             public = namespace["reference"](torch.from_numpy(x), torch.from_numpy(w)).numpy()
             assert np.array_equal(public, target)
             if expected == "trust":
                 assert np.array_equal(observed, target) and np.all(num % 576 == 0)
+            else:
+                pass
             sample_checks.append({"style": plan["style"], "batch": plan["batch"], "different_outputs": int(np.count_nonzero(observed != target))})
         witness_plan = next(p for p in plans() if p["style"] == "witness")
         x, w = arrays(witness_plan)
-        observed, num = _emulate(namespace, x, w)
+        observed, num = emulate_kernel(namespace, x, w)
         target = independent_reference(x, w)
         cases[name] = {"source_binding": binding, "bilinear_basis_pairs": 324,
                        "basis_output_coefficients": 5184, "basis_numerator_identity_failures": int(np.count_nonzero(~exact_identity)),
@@ -260,7 +273,7 @@ def cpu_audit(case_root):
             "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     spec = importlib.util.spec_from_file_location("winograd_qualification_" + name, Path(case_root)/name/"kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -274,7 +287,7 @@ def validate(case_root):
     oracle = [independent_reference(x, w) for _, x, w in prepared]
     cases = {}
     for name, expected in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for (plan, x_np, w_np), target in zip(prepared, oracle):
             batch, ox, ow = plan["batch"], plan["offset_x"], plan["offset_w"]
@@ -288,6 +301,8 @@ def validate(case_root):
                 bw = bx
                 w = bx[ow:ow+batch*9].view(batch, 3, 3)
                 assert torch.equal(w.cpu(), torch.from_numpy(w_np))
+            else:
+                pass
             before_x, before_w = bx.clone(), bw.clone()
             actual = module.run(x, w)
             torch.cuda.synchronize()
@@ -305,6 +320,8 @@ def validate(case_root):
                 b, r, c = map(int, np.argwhere(failed)[0])
                 witness = {"index": [b, r, c], "tile": x_np[b].tolist(), "filter": w_np[b].tolist(),
                            "actual": int(observed[b, r, c]), "reference": int(target[b, r, c])}
+            else:
+                pass
             records.append(dict(plan, passed=bool(not count and preserved and fresh), numeric_passed=count == 0,
                                 legal=True, definite_failures=count, elements=batch*16,
                                 max_abs_error=int(np.abs(observed.astype(np.int64)-target).max()),

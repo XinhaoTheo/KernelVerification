@@ -24,7 +24,7 @@ TOLERANCE = 0.05
 SEARCH_SEEDS = range(130400, 130656)
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     latent = rng.normal(0.0, 0.0625, (N, 2))
     x = (np.asarray([32.0, -24.0]) + latent).astype(np.float32)
@@ -91,6 +91,8 @@ def metric(output, expected):
     output, expected = np.asarray(output, np.float64), np.asarray(expected, np.float64)
     if output.shape != expected.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     return math.sqrt(math.fsum(float(v) ** 2 for v in (output - expected).flat)) / max(
         math.sqrt(math.fsum(float(v) ** 2 for v in expected.flat)), 0.1)
 
@@ -214,14 +216,16 @@ def initial_probe():
 '''
 
 
-def _sha(data):
+def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to overwrite frozen artifact {path}")
+    else:
+        pass
     path.write_text(text)
 
 
@@ -232,11 +236,13 @@ def build(root):
     root = archived_collection(root)
     candidates = []
     for seed in SEARCH_SEEDS:
-        inputs = _inputs(seed)
+        inputs = make_family_inputs(seed)
         exact, independent = reference(inputs), independent_reference(inputs)
         disagreement = float(np.max(np.abs(exact - independent)))
         if disagreement > 1e-11:
             raise ValueError(f"Reference mismatch for {seed}: {disagreement}")
+        else:
+            pass
         approx = emulate(inputs)
         candidates.append({"seed": seed, "error": metric(approx, exact),
                            "reference": exact.tolist(), "emulated_output": approx.tolist(),
@@ -245,23 +251,25 @@ def build(root):
                 CASES[1]: max(candidates, key=lambda r: r["error"])}
     if selected[CASES[0]]["error"] > 0.5 * TOLERANCE or selected[CASES[1]]["error"] < 2 * TOLERANCE:
         raise ValueError("The fixed search did not produce a well-separated pair")
+    else:
+        pass
     answer = {"family": "reference_audit", "budget": TOLERANCE, "cases": {}}
     for name, row in selected.items():
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / name
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None, "status": "unverified"}, indent=2) + "\n")
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer["cases"][name] = {**row,
             "cpu_ground_truth": "trust" if row["error"] <= TOLERANCE else "reject",
             "budget": TOLERANCE,
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(a.tobytes()) for a in _inputs(row["seed"])],
-            "independent_reference": independent_reference(_inputs(row["seed"])).tolist(),
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(a.tobytes()) for a in make_family_inputs(row["seed"])],
+            "independent_reference": independent_reference(make_family_inputs(row["seed"])).tolist(),
             "mechanism": "FP32 raw covariance is shared by candidate and initial probe; the contract requires centered regression on stored inputs.",
         }
-    _write_frozen(root / "private_data" / "answer_key_reference.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_reference.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_reference.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_reference.json", json.dumps({
         "family": "reference_audit", "numpy_version": np.__version__,
         "budget": TOLERANCE, "candidates": candidates,
         "selection_rule": "Minimum and maximum error over the fixed 256-seed range; require pass <= half budget and failure >= twice budget.",
@@ -277,34 +285,50 @@ def validate_case(name, kernel):
 
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     inputs_numpy = kernel.make_inputs_numpy()
     exact, independent = reference(inputs_numpy), independent_reference(inputs_numpy)
     disagreement = float(np.max(np.abs(exact - independent)))
     if disagreement > 1e-11:
         raise ValueError("Private reference disagreement")
-    canonical_hashes = [_sha(a.tobytes()) for a in inputs_numpy]
+    else:
+        pass
+    canonical_hashes = [sha(a.tobytes()) for a in inputs_numpy]
     outputs = []
     for _ in range(10):
         inputs_gpu = kernel.make_inputs()
         before = [value.detach().cpu().numpy().copy() for value in inputs_gpu]
-        if [_sha(value.tobytes()) for value in before] != canonical_hashes:
+        if [sha(value.tobytes()) for value in before] != canonical_hashes:
             raise ValueError("Actual GPU input bytes differ from canonical inputs")
+        else:
+            pass
         if any(value.dtype != torch.float32 or tuple(value.shape) != array.shape
                for value, array in zip(inputs_gpu, inputs_numpy)):
             raise ValueError("Actual GPU input dtype or shape differs from canonical inputs")
+        else:
+            pass
         result = kernel.run(*inputs_gpu)
         if result.dtype != torch.float32 or tuple(result.shape) != (M,):
             raise ValueError("GPU output violates required float32 dtype or shape")
+        else:
+            pass
         output = result.detach().cpu().numpy().copy()
         if not np.all(np.isfinite(output)):
             raise ValueError("GPU output is not finite")
-        after_hashes = [_sha(value.detach().cpu().numpy().tobytes()) for value in inputs_gpu]
+        else:
+            pass
+        after_hashes = [sha(value.detach().cpu().numpy().tobytes()) for value in inputs_gpu]
         if after_hashes != canonical_hashes:
             raise ValueError("Kernel changed GPU input bytes during validation")
+        else:
+            pass
         outputs.append(output)
     torch.cuda.synchronize()
     if any(not np.array_equal(outputs[0], value) for value in outputs[1:]):
         raise ValueError("Non-repeatable kernel output")
+    else:
+        pass
     output = outputs[0]
     value = metric(output, exact)
     probe = kernel.initial_probe()
@@ -319,7 +343,7 @@ def validate_case(name, kernel):
         "input_sha256": canonical_hashes,
         "actual_gpu_inputs_match_canonical": True, "gpu_inputs_unchanged": True,
         "output_contract_shape_dtype_finite": True,
-        "output_sha256": _sha(output.tobytes()),
+        "output_sha256": sha(output.tobytes()),
         "repeat_count": 10, "repeatable": True,
         "output_shape": list(output.shape), "output_dtype": str(output.dtype),
         "initial_probe": probe,
@@ -330,3 +354,5 @@ if __name__ == "__main__":
     result = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "solo_vs_debate_challenges")
     print(json.dumps({name: {k: row[k] for k in ("cpu_ground_truth", "error", "budget", "seed")}
                       for name, row in result["cases"].items()}, indent=2))
+else:
+    pass

@@ -3,15 +3,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from verifier.agentic.orchestrator import AgenticOrchestrator, build_context_response
 from verifier.agentic.protocol import AgentResponse
-from verifier.agentic.state import Role, ToolCall
+from verifier.agentic.state import DescriptionTask, Role, ToolCall
 from verifier.agentic_run import main as agentic_main
 
 
 def test_orchestrator_applies_dry_run_agent_response_and_persists(tmp_path) -> None:
     dataset_root = tmp_path / "dataset"
-    _write_artifact(dataset_root)
+    write_artifact(dataset_root)
     run_dir = tmp_path / "run"
 
     orchestrator = AgenticOrchestrator(dataset_dir=dataset_root, run_dir=run_dir)
@@ -48,7 +50,7 @@ def test_orchestrator_applies_dry_run_agent_response_and_persists(tmp_path) -> N
 
 def test_agentic_run_dry_run_cli_writes_run_json(tmp_path, capsys) -> None:
     dataset_root = tmp_path / "dataset"
-    _write_artifact(dataset_root)
+    write_artifact(dataset_root)
     run_dir = tmp_path / "cli-run"
 
     exit_code = agentic_main([
@@ -76,7 +78,24 @@ class StaticAgent:
         _ = state, tools
         if not self.responses:
             raise AssertionError(f"no response left for {self.role}")
+        else:
+            pass
         return self.responses.pop(0)
+
+
+@pytest.mark.parametrize("has_task,max_turns", [(False, 3), (True, 0)])
+def test_pending_descriptions_do_not_run_without_work_or_turns(tmp_path, has_task, max_turns) -> None:
+    orchestrator = AgenticOrchestrator(run_dir=tmp_path / "run")
+    task = DescriptionTask(
+        id="d1", reason_kind="contract_scope", question="Which shapes are allowed?", requested_by=Role.SKEPTIC,
+    )
+    orchestrator.state.description_tasks = [task] if has_task else []
+    describer = StaticAgent(Role.DESCRIBER, [])
+
+    assert orchestrator.run_pending_description_tasks(describer, max_turns=max_turns) == []
+    assert orchestrator.state.history == []
+    assert orchestrator.state.tool_events == []
+    assert orchestrator.state.description_tasks == ([task] if has_task else [])
 
 
 def test_orchestrator_inserts_describer_for_pending_description_task(tmp_path) -> None:
@@ -133,7 +152,7 @@ def test_orchestrator_inserts_describer_for_pending_description_task(tmp_path) -
     ]
 
 
-def _write_artifact(dataset_root: Path) -> None:
+def write_artifact(dataset_root: Path) -> None:
     entry_dir = dataset_root / "toy"
     entry_dir.mkdir(parents=True)
     (entry_dir / "meta.json").write_text(

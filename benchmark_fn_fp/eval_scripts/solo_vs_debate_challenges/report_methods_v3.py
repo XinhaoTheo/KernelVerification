@@ -14,3 +14,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     renderer.main(export_json=args.json, version="v3", cases=tuple(f"case_{i + 130:02d}" for i in range(11, 15)),
                   trials=("ea_methods_v3_r1", "ea_methods_v3_r2"))
+else:
+    pass

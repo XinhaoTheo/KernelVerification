@@ -130,6 +130,8 @@ def test_case_index_ranges_exclude_archive_gap_when_new_cases_are_added(index, t
         }
         if archived:
             detail.update(status="archived", archive_root="archive/input_specific")
+        else:
+            pass
         details[case] = detail
         public = benchmark / detail["public_dir"]
         public.mkdir(parents=True)
@@ -168,6 +170,8 @@ def test_case_index_shows_contiguous_current_ids_without_historical_number_colum
         }
         if archived:
             detail.update(status="archived", archive_root=archive)
+        else:
+            pass
         details[case] = detail
         public = benchmark / detail["public_dir"]
         public.mkdir(parents=True)
@@ -288,10 +292,10 @@ def test_enabled_capture_does_not_hide_missing_response_or_usage(index, tmp_path
     (call / "request.json").write_text("{}")
     coverage = index.build_coverage([record], {"case_01": {"dataset": "benchmark_fn_fp"}}, metadata)
     assert coverage["totals"]["solo"]["completed"] == 1
-    lines = "\n".join(index._coverage_lines(coverage, metadata, tmp_path))
+    lines = "\n".join(index.coverage_lines(coverage, metadata, tmp_path))
     assert "选用记录中 1 条没有可确认的完整原始 API capture" in lines
     (call / "response.json").write_text("{}")
-    assert not index._raw_capture_complete(record, tmp_path)  # usage remains partial
+    assert not index.raw_capture_complete(record, tmp_path)  # usage remains partial
 
 
 def test_complete_usage_still_requires_the_saved_request(index, tmp_path):
@@ -299,9 +303,9 @@ def test_complete_usage_still_requires_the_saved_request(index, tmp_path):
     call = tmp_path / record["path"] / "llm_calls/001"
     call.mkdir(parents=True)
     (call / "response.json").write_text("{}")
-    assert not index._raw_capture_complete(record, tmp_path)
+    assert not index.raw_capture_complete(record, tmp_path)
     (call / "request.json").write_text("{}")
-    assert index._raw_capture_complete(record, tmp_path)
+    assert index.raw_capture_complete(record, tmp_path)
 
 
 def test_legacy_single_with_original_request_response_is_still_captured(index, tmp_path):
@@ -310,4 +314,4 @@ def test_legacy_single_with_original_request_response_is_still_captured(index, t
     directory.mkdir(parents=True)
     (directory / "request.json").write_text("{}")
     (directory / "raw_response.json").write_text("{}")
-    assert index._raw_capture_complete(record, tmp_path)
+    assert index.raw_capture_complete(record, tmp_path)

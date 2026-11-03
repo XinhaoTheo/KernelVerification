@@ -122,6 +122,8 @@ def arrays(plan):
             bits = bits[::-1].copy()
         elif style.endswith("shuffle"):
             rng.shuffle(bits)
+        else:
+            pass
     elif style == "boundary_bits":
         positive = [0, 1, 2, 0x03FF, 0x0400, 0x0401, 0x2FFF, 0x3000, 0x3001,
                     0x37FF, 0x3800, 0x3801, 0x3BFF, 0x3C00, 0x3C01, 0x3FFF,
@@ -177,7 +179,7 @@ def validate(case_root):
     table = reference_table()
     cases = {}
     for name, label in EXPECTED.items():
-        module = core._load(case_root, name, "asinh")
+        module = core.load_pointer(case_root, name, "asinh")
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])

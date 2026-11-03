@@ -100,6 +100,8 @@ def build(output_root):
     for name in CASES:
         if (root.parent / "triton_eval_cases" / name).exists():
             raise FileExistsError(f"Do not overwrite frozen case: {name}")
+        else:
+            pass
     rng = np.random.Generator(np.random.PCG64(SEED))
     rng.integers(1, 33, size=(64, 32))
     rng.integers(1, 4, size=(64, 64))
@@ -147,3 +149,5 @@ if __name__ == "__main__":
     result = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "single_call_vs_tools_challenges")
     print(json.dumps({case: {k: row[k] for k in ("cpu_ground_truth", "error", "budget")}
                       for case, row in result["cases"].items()}, indent=2))
+else:
+    pass

@@ -57,7 +57,7 @@ def test_rejects_direct_confirmed_to_rebutted_transition() -> None:
         ledger.update_claim_status(claim_id=claim.id, status=ClaimStatus.REBUTTED)
 
 
-def _ctx():
+def ctx():
     from verifier.agentic.state import RunState, Role
     from verifier.agentic.tools.registry import ToolContext, build_core_registry
 
@@ -84,7 +84,7 @@ def test_record_claim_refuses_a_restatement_of_an_existing_claim() -> None:
     be probed and resolved again before a verdict was allowed, out of the same
     turn budget the run needs for real work.
     """
-    registry, context, state = _ctx()
+    registry, context, state = ctx()
     first = registry.call("record_claim", {"statement": _LONG, "rationale": "r"}, context=context)
     assert first.get("error") is None
 
@@ -111,7 +111,7 @@ def test_short_statements_are_not_treated_as_duplicates() -> None:
     "claim 0" and "claim 1" are a 90% textual match and share no meaning; only
     full propositions are compared.
     """
-    registry, context, state = _ctx()
+    registry, context, state = ctx()
     for i in range(3):
         result = registry.call(
             "record_claim", {"statement": f"claim {i}", "rationale": "r"}, context=context

@@ -143,7 +143,7 @@ def test_registry_validates_required_args() -> None:
 
 
 def test_load_artifact_tool_loads_dataset_entry(tmp_path) -> None:
-    _write_artifact(tmp_path)
+    write_artifact(tmp_path)
 
     state = RunState()
     registry = build_core_registry()
@@ -160,7 +160,7 @@ def test_load_artifact_tool_loads_dataset_entry(tmp_path) -> None:
 
 
 def test_artifact_tools_inspect_source_problem_and_files(tmp_path) -> None:
-    _write_artifact(tmp_path)
+    write_artifact(tmp_path)
 
     state = RunState()
     registry = build_core_registry()
@@ -184,8 +184,54 @@ def test_artifact_tools_inspect_source_problem_and_files(tmp_path) -> None:
     assert [event.id for event in state.tool_events] == ["t1", "t2", "t3", "t4"]
 
 
+@pytest.mark.parametrize("passed", [None, False, True])
+def test_load_artifact_preserves_normalized_test_result(tmp_path, passed) -> None:
+    write_artifact(tmp_path)
+    (tmp_path / "toy" / "meta.json").write_text(json.dumps({"passed": passed}))
+    state = RunState()
+    result = build_core_registry().call(
+        "load_artifact",
+        {"entry": "toy"},
+        context=ToolContext(state=state, dataset_dir=tmp_path, current_role=Role.ORCHESTRATOR.value),
+    )
+
+    assert result["passed"] is passed
+    assert state.artifact["passed"] is passed
+
+
+def test_empty_kernel_explicit_range_returns_no_source_lines(tmp_path) -> None:
+    write_artifact(tmp_path)
+    (tmp_path / "toy" / "kernel.py").write_text("")
+    state = RunState()
+    result = build_core_registry().call(
+        "inspect_kernel_source",
+        {"entry": "toy", "start_line": 1, "end_line": 2},
+        context=ToolContext(state=state, dataset_dir=tmp_path, current_role=Role.ORCHESTRATOR.value),
+    )
+
+    assert result["lines"] == []
+    assert result["content"] == ""
+    assert result["end_line"] == result["total_lines"] == 0
+    assert state.tool_events[-1].status == ToolStatus.OK
+
+
+def test_empty_kernel_implicit_range_retains_validation_error(tmp_path) -> None:
+    write_artifact(tmp_path)
+    (tmp_path / "toy" / "kernel.py").write_text("")
+    state = RunState()
+    result = build_core_registry().call(
+        "inspect_kernel_source",
+        {"entry": "toy"},
+        context=ToolContext(state=state, dataset_dir=tmp_path, current_role=Role.ORCHESTRATOR.value),
+    )
+
+    assert result["error_type"] == "ValueError"
+    assert result["message"] == "end_line must be >= start_line"
+    assert state.tool_events[-1].status == ToolStatus.ERROR
+
+
 def test_read_artifact_file_rejects_path_escape_and_records_error(tmp_path) -> None:
-    _write_artifact(tmp_path)
+    write_artifact(tmp_path)
 
     state = RunState()
     registry = build_core_registry()
@@ -286,6 +332,7 @@ def test_description_tools_record_model_and_resolve_task() -> None:
     assert state.description_tasks[0].response_summary.startswith("The benchmark fixes")
     assert state.description_model.contract_model == ["test.py fixes features=64."]
     assert update["update"]["task_ids"] == ["d1"]
+    assert update["update"]["created_by"] == Role.DESCRIBER.value
     assert [event.tool for event in state.tool_events] == ["request_description", "record_description_update"]
 
 
@@ -505,7 +552,7 @@ def test_reject_verdict_rejects_problem_only_scope_evidence() -> None:
 
 
 def test_reject_verdict_accepts_test_domain_confirmed_decisive_claim(tmp_path) -> None:
-    _write_artifact(tmp_path)
+    write_artifact(tmp_path)
     state = RunState(entry="toy")
     registry = build_core_registry()
     claim = registry.call(
@@ -567,7 +614,7 @@ def test_reject_verdict_accepts_test_domain_confirmed_decisive_claim(tmp_path) -
     assert verdict["verdict"] == "reject"
 
 
-def _write_artifact(dataset_root) -> None:
+def write_artifact(dataset_root) -> None:
     entry_dir = dataset_root / "toy"
     entry_dir.mkdir()
     (entry_dir / "meta.json").write_text(

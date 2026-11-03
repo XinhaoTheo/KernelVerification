@@ -21,7 +21,7 @@ CALIBRATION_SEEDS = tuple(range(98100, 98200))
 SEARCH_SEEDS = tuple(range(98200, 98456))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     factor = rng.integers(-8, 9, (N, N - 1), dtype=np.int64)
     gram = np.sum(factor[:, None, :] * factor[None, :, :], axis=2,
@@ -34,6 +34,8 @@ def reference(inputs_numpy):
     sign, value = np.linalg.slogdet(np.asarray(inputs_numpy[0], dtype=np.float64))
     if sign != 1:
         raise ValueError("The public matrix must be positive definite")
+    else:
+        pass
     return np.asarray([value], dtype=np.float64)
 
 
@@ -48,6 +50,8 @@ def independent_reference(inputs_numpy):
             pivot = matrix[k][k]
             if pivot <= 0:
                 raise ValueError("Nonpositive Decimal SPD pivot")
+            else:
+                pass
             determinant *= pivot
             for row in range(k + 1, N):
                 multiplier = matrix[row][k] / pivot
@@ -64,6 +68,8 @@ def emulate(inputs_numpy):
         pivot = matrix[k, k]
         if pivot <= 0:
             return np.asarray([np.nan], dtype=np.float32)
+        else:
+            pass
         output = np.float32(output + np.log(pivot))
         multiplier = (matrix[:, k] / pivot).astype(np.float32)
         product = (multiplier[:, None] * matrix[k, :][None, :]).astype(np.float32)
@@ -76,15 +82,19 @@ def metric(output, reference_output):
     output, exact = (np.asarray(x, dtype=np.float64) for x in (output, reference_output))
     if output.shape != exact.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     return math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat)) / max(
         math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 1.0)
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, independent = reference(inputs), independent_reference(inputs)
     if not np.allclose(exact, independent, rtol=1e-10, atol=1e-12):
         raise ValueError(f"Independent references disagree for seed {seed}")
+    else:
+        pass
     eigenvalues = np.linalg.eigvalsh(inputs[0].astype(np.float64))
     return {"seed": seed, "error": metric(emulate(inputs), exact),
             "reference": exact.tolist(), "min_eigenvalue": float(eigenvalues[0]),
@@ -155,13 +165,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -171,28 +183,28 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    calibration = [_candidate(seed) for seed in CALIBRATION_SEEDS]
-    search = [_candidate(seed) for seed in SEARCH_SEEDS]
+    calibration = [candidate(seed) for seed in CALIBRATION_SEEDS]
+    search = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_127": min(search, key=lambda row: row["error"]),
                 "case_128": max(search, key=lambda row: row["error"])}
     assert selected["case_127"]["error"] <= 0.75 * TOLERANCE
     assert selected["case_128"]["error"] >= 1.25 * TOLERANCE
     answer_key = {"family": "logdet", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        inputs = _inputs(selection["seed"])
+        inputs = make_family_inputs(selection["seed"])
         exact, independent, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE, "seed": selection["seed"],
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(x.tobytes()) for x in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(x.tobytes()) for x in inputs],
             "reference": exact.tolist(), "independent_reference": independent.tolist(),
             "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - independent))),
@@ -203,8 +215,8 @@ def build(output_root: Path):
             "mechanism": "Roundoff in near-singular SPD Schur complements changes accumulated log determinant.",
             "floating_point_contract": "Separate FP32 multiplication/subtraction and round-to-nearest division.",
         }
-    _write_frozen(root / "private_data" / "answer_key_logdet.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_logdet.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_logdet.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_logdet.json", json.dumps({
         "family": "logdet", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.0001 fixed after arithmetic calibration of regularizers 1/64, 1/256, 1/1024 and before formal seed sweep or any model calls. The retained calibration uses the selected 1/1024 regularizer.",
         "selection_rule": "Min/max relative error among seeds 98200 through 98455; require >=25% margins.",
@@ -220,3 +232,5 @@ if __name__ == "__main__":
     print(json.dumps({case: {key: row[key] for key in (
         "cpu_ground_truth", "error", "budget", "seed", "oracle_max_abs_disagreement")}
         for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

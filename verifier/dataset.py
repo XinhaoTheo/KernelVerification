@@ -41,6 +41,8 @@ def save_entry(
     base = (dataset_dir or DEFAULT_DATASET_DIR) / name
     if base.exists():
         shutil.rmtree(base)
+    else:
+        pass
     base.mkdir(parents=True)
 
     session = Path(artifact["session_dir"])
@@ -48,6 +50,8 @@ def save_entry(
     src_problem = session / "problem.txt"
     if src_problem.exists():
         shutil.copy(src_problem, base / "problem.txt")
+    else:
+        pass
 
     (base / "kernel.py").write_text(artifact.get("kernel_code", ""))
     (base / "test.py").write_text(artifact.get("test_code", ""))
@@ -77,6 +81,8 @@ def save_entry(
             f"=== STDERR ===\n{err_stderr}\n\n"
             f"=== STDOUT ===\n{err_stdout}\n"
         )
+    else:
+        pass
 
     return base
 
@@ -92,19 +98,17 @@ def load_entry(
     `session_dir` points at the dataset entry directory itself so local tools can import and inspect artifacts.
     """
     base = (dataset_dir or DEFAULT_DATASET_DIR) / name
-    if not base.exists() or not (base / "meta.json").exists():
+    if not (base / "meta.json").exists():
         raise FileNotFoundError(f"dataset entry not found: {base}")
+    else:
+        pass
 
     meta = json.loads((base / "meta.json").read_text())
-    kernel_code = _read_or_empty(base / "kernel.py")
-    test_code = _read_or_empty(base / "test.py")
-    error_txt = _read_or_empty(base / "error.txt")
+    kernel_code = read_or_empty(base / "kernel.py")
+    test_code = read_or_empty(base / "test.py")
+    error_txt = read_or_empty(base / "error.txt")
 
-    # NOT bool(): a benchmark artifact carries "passed": null, meaning nobody has
-    # run the tests -- deciding that is the verifier's job. bool(None) is False,
-    # which reaches the prompt as "this kernel failed its tests" and pushes every
-    # verdict toward reject. A Judge cited it verbatim while rejecting a case
-    # whose ground truth is trust. Unknown has to survive the read path too.
+    # None means untested; converting it to False would report a failed test.
     raw_passed = meta.get("passed")
     return {
         "kernel_code": kernel_code,
@@ -112,8 +116,7 @@ def load_entry(
         "passed": (None if raw_passed is None else bool(raw_passed)),
         "status": meta.get("status", "unknown"),
         "rounds": meta.get("rounds"),
-        # An absent error.txt on an untested artifact says nothing either way;
-        # only claim "no error" when the tests actually ran.
+        # Missing error output cannot establish success for an untested artifact.
         "error": ({"text": error_txt} if error_txt
                   else ({} if raw_passed is not None else None)),
         "session_dir": str(base.resolve()),
@@ -126,10 +129,14 @@ def iter_entries(*, dataset_dir: Path | None = None) -> Iterator[str]:
     base = dataset_dir or DEFAULT_DATASET_DIR
     if not base.exists():
         return
+    else:
+        pass
     for entry in sorted(base.iterdir()):
         if entry.is_dir() and (entry / "meta.json").exists():
             yield entry.name
+        else:
+            pass
 
 
-def _read_or_empty(p: Path) -> str:
+def read_or_empty(p: Path) -> str:
     return p.read_text() if p.exists() else ""

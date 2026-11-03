@@ -18,7 +18,7 @@ Usage:
 
 from __future__ import annotations
 
-# MUST run before any torch / triton / generator import.
+# CUDA device selection must precede imports that can initialize CUDA.
 from .gpu_pick import pin_freest_gpu
 
 pin_freest_gpu()
@@ -34,13 +34,9 @@ from triton_kernel_agent import TritonKernelAgent  # noqa: E402
 from . import dataset  # noqa: E402
 from .generator import generate_kernel  # noqa: E402
 
-# Root of the KernelBench problem files (note: the repo nests
-# KernelBench/KernelBench/levelN/*.py).
 KB_ROOT = Path("KernelBench/KernelBench")
 
-# Hand-picked 10-problem progression: trivial elem-wise -> reductions ->
-# norms -> matmul -> tricky (cumsum). Order is roughly easy-to-hard so a
-# rate-limited run that gets killed mid-way still produces useful entries.
+# Easy cases come first so an interrupted run still produces useful entries.
 CURATED_KB: list[str] = [
     "level1/19_ReLU.py",
     "level1/21_Sigmoid.py",
@@ -104,7 +100,7 @@ def kb_entry_name(rel_path: str) -> str:
         level1/47_Sum_reduction_over_a_dimension.py -> kb_level1_47_sum_reduction_over_a_dimension
         level1/26_GELU_.py                         -> kb_level1_26_gelu  (trailing _ stripped)
     """
-    stem = Path(rel_path).with_suffix("")  # drop .py
+    stem = Path(rel_path).with_suffix("")
     name = "kb_" + str(stem).replace("/", "_").replace("\\", "_").lower()
     name = re.sub(r"_+", "_", name).rstrip("_")
     return name
@@ -115,10 +111,12 @@ def load_kb(rel_path: str) -> str:
     full = KB_ROOT / rel_path
     if not full.exists():
         raise FileNotFoundError(f"KernelBench file not found: {full}")
+    else:
+        pass
     return full.read_text()
 
 
-def _resolve_jobs(args: argparse.Namespace) -> list[tuple[str, str]]:
+def resolve_jobs(args: argparse.Namespace) -> list[tuple[str, str]]:
     """Return list of (entry_name, problem_description) to build."""
     jobs: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -126,12 +124,16 @@ def _resolve_jobs(args: argparse.Namespace) -> list[tuple[str, str]]:
     def add(name: str, body: str) -> None:
         if name in seen:
             return
+        else:
+            pass
         seen.add(name)
         jobs.append((name, body))
 
     if args.curated:
         for rel in CURATED_KB:
             add(kb_entry_name(rel), load_kb(rel))
+    else:
+        pass
 
     for rel in args.kernelbench or []:
         add(kb_entry_name(rel), load_kb(rel))
@@ -139,11 +141,14 @@ def _resolve_jobs(args: argparse.Namespace) -> list[tuple[str, str]]:
     if args.problem:
         for name in args.problem:
             add(name, PROBLEMS[name])
+    else:
+        pass
 
-    # If nothing was specified, default to all of PROBLEMS (preserves old behavior).
     if not jobs and not (args.curated or args.kernelbench or args.problem):
         for name in sorted(PROBLEMS):
             add(name, PROBLEMS[name])
+    else:
+        pass
 
     return jobs
 
@@ -180,7 +185,7 @@ def main() -> int:
     args = ap.parse_args()
 
     try:
-        jobs = _resolve_jobs(args)
+        jobs = resolve_jobs(args)
     except FileNotFoundError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -188,6 +193,8 @@ def main() -> int:
     if not jobs:
         print("nothing to build (PROBLEMS is empty and no flags given)", file=sys.stderr)
         return 2
+    else:
+        pass
 
     out_dir = Path(args.out)
     print(f"Target dataset dir: {out_dir.resolve()}")
@@ -198,6 +205,8 @@ def main() -> int:
 
     if args.list:
         return 0
+    else:
+        pass
 
     agent = TritonKernelAgent()
     summary: dict[str, int] = {}
@@ -235,3 +244,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+else:
+    pass

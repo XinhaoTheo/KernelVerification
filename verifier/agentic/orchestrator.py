@@ -28,7 +28,8 @@ class StopReason(str, Enum):
     MAX_ROUNDS_EXHAUSTED = "max_rounds_exhausted"
     OUTPUT_BUDGET_CLOSEOUT = "output_budget_closeout"
 
-    def __str__(self) -> str:  # keep f-strings/prints as the plain value, not "StopReason.X"
+    def __str__(self) -> str:
+        # Logs and persisted reasons must use the same status value.
         return self.value
 
 
@@ -73,8 +74,12 @@ class AgenticOrchestrator:
         self.run_dir = Path(self.run_dir)
         if self.state.skills == []:
             self.state.skills = list(_DEFAULT_SKILLS)
+        else:
+            pass
         if self.round_index == 0 and self.state.history:
             self.round_index = max(turn.round for turn in self.state.history)
+        else:
+            pass
 
     def apply_agent_response(self, *, role: Role | str, response: AgentResponse) -> list[dict]:
         self.round_index += 1
@@ -94,7 +99,7 @@ class AgenticOrchestrator:
             state=self.state,
             dataset_dir=self.dataset_dir,
             run_dir=self.run_dir,
-            current_role=_role_value(role),
+            current_role=role_name(role),
             current_turn=current_turn,
         )
         outputs = []
@@ -108,6 +113,8 @@ class AgenticOrchestrator:
                 ))
                 outputs.append({"tool": call.tool, "output": output})
                 continue
+            else:
+                pass
             output = self.registry.call(call.tool, call.args, context=context)
             outputs.append({"tool": call.tool, "output": output})
         return outputs
@@ -116,23 +123,31 @@ class AgenticOrchestrator:
         tools = self.registry.list_tools(role=agent.role)
         if self._closeout_tools is not None:
             tools = [tool for tool in tools if tool["name"] in self._closeout_tools]
+        else:
+            pass
         response = agent.act(state=self.state, tools=tools)
         return self.apply_agent_response(role=agent.role, response=response)
 
     def run_pending_description_tasks(self, describer: Agent | None, *, max_turns: int = 3) -> list[dict]:
-        if describer is None or not self.has_open_description_tasks():
+        if describer is None:
             return []
+        else:
+            pass
         outputs: list[dict] = []
         for _ in range(max_turns):
             if not self.has_open_description_tasks():
                 break
-            before = self._description_progress_signature()
+            else:
+                pass
+            before = self.description_progress_signature()
             outputs.extend(self.run_agent_once(describer))
-            if self._description_progress_signature() == before:
+            if self.description_progress_signature() == before:
                 break
+            else:
+                pass
         return outputs
 
-    def _run_agent_and_check_verdict(
+    def run_agent_and_check_verdict(
         self,
         agent: Agent,
         *,
@@ -148,10 +163,16 @@ class AgenticOrchestrator:
         outputs.extend(self.run_agent_once(agent))
         if stop_on_verdict and self.state.verdict is not None:
             return StopReason.VERDICT_RECORDED
-        if _role_value(agent.role) != Role.DESCRIBER.value:
+        else:
+            pass
+        if role_name(agent.role) != Role.DESCRIBER.value:
             outputs.extend(self.run_pending_description_tasks(describer))
             if stop_on_verdict and self.state.verdict is not None:
                 return StopReason.VERDICT_RECORDED
+            else:
+                pass
+        else:
+            pass
         return None
 
     def run_agents_sequential(
@@ -167,66 +188,75 @@ class AgenticOrchestrator:
     ) -> LoopResult:
         if max_rounds < 1:
             raise ValueError("max_rounds must be >= 1")
+        else:
+            pass
         outputs: list[dict] = []
         start_tool_events = len(self.state.tool_events)
 
         skipped_judge_for_coverage = False
-        describer = _first_agent_with_role(agents, Role.DESCRIBER)
+        describer = first_agent_with_role(agents, Role.DESCRIBER)
 
         for round_no in range(1, max_rounds + 1):
-            # The debate workflow tells the Judge when the budget is spent; a
-            # sequential run had no equivalent, so an agent with tools could keep
-            # opening claims until the rounds ran out and never decide. Reuse the
-            # workflow's own close-out so the two arms differ in structure, not in
-            # whether anything ever asks for an answer.
+            # Reserve the final round for a decision instead of more investigation.
             final_round = force_verdict_on_last_round and round_no == max_rounds
             if final_round:
-                notice = self._close_out_for_forced_verdict()
+                notice = self.close_out_for_forced_verdict()
                 forced_context: dict[str, JsonValue] = {
                     "unresolved_claims": notice["unresolved_claims"],
                     "skeptic_signed_off": notice["skeptic_signed_off"],
                 }
-                # A single turn is not enough to guarantee an answer: the agent
-                # can spend it on one more probe and end the run with nothing.
-                # The Judge has the same problem and solves it by keeping the
-                # floor until it decides; give the last round the same loop.
+                # Allow context-reading turns before the final decision.
                 for agent in agents:
-                    stop_reason = self._run_judge_until_decision(
+                    stop_reason = self.run_judge_until_decision(
                         agent, outputs=outputs, describer=describer,
                         stop_on_verdict=stop_on_verdict,
                     )
                     if self.state.verdict is not None:
-                        # Same reason the workflow stamps this: a verdict reached
-                        # on a spent budget with claims still open is not the same
-                        # result as one reached after everything was settled, and
-                        # record_verdict clears `convergence`, so it would
-                        # otherwise leave no trace in the persisted run.
+                        # Preserve budget exhaustion after record_verdict clears convergence.
                         self.state.verdict["forced_final_round"] = cast(JsonValue, forced_context)
+                    else:
+                        pass
                     if stop_reason is not None:
                         return LoopResult(outputs, round_no, stop_reason)
+                    else:
+                        pass
                 continue
+            else:
+                pass
             for agent in agents:
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, round_no - 1, StopReason.TOOL_BUDGET_EXHAUSTED)
+                else:
+                    pass
                 if (
                     require_claim_coverage
-                    and _role_value(agent.role) == Role.JUDGE.value
+                    and role_name(agent.role) == Role.JUDGE.value
                     and self.open_claim_ids()
                 ):
                     skipped_judge_for_coverage = True
                     continue
-                stop_reason = self._run_agent_and_check_verdict(
+                else:
+                    pass
+                stop_reason = self.run_agent_and_check_verdict(
                     agent, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
                 )
                 if stop_reason is not None:
                     return LoopResult(outputs, round_no, stop_reason)
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                else:
+                    pass
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, round_no, StopReason.TOOL_BUDGET_EXHAUSTED)
+                else:
+                    pass
             if stop_when_no_open_claims and self.state.claims and not self.has_open_claims():
                 return LoopResult(outputs, round_no, StopReason.NO_OPEN_CLAIMS)
+            else:
+                pass
 
         if skipped_judge_for_coverage:
             return LoopResult(outputs, max_rounds, StopReason.CLAIM_COVERAGE_REQUIRED)
+        else:
+            pass
         return LoopResult(outputs, max_rounds, StopReason.MAX_ROUNDS_EXHAUSTED)
 
     def run_verification_workflow(
@@ -242,7 +272,7 @@ class AgenticOrchestrator:
         stop_when_no_open_claims: bool = False,
         require_claim_coverage: bool = True,
     ) -> LoopResult:
-        """Keep the legacy workflow, with optional token-aware closeout."""
+        """Run debate with optional reserved tokens for a final decision."""
         kwargs = dict(max_debate_rounds=max_debate_rounds, max_claim_rounds=max_claim_rounds,
                       max_claim_rounds_per_claim=max_claim_rounds_per_claim,
                       min_debate_rounds_before_judge=min_debate_rounds_before_judge,
@@ -255,28 +285,34 @@ class AgenticOrchestrator:
                        if getattr(getattr(agent, "llm_client", None), "_output_budget", None)
                        is not None), None)
         if budget is None or not budget.debate_closeout:
-            return self._run_verification_workflow(agents, **kwargs)
-        judge = _first_agent_with_role(agents, Role.JUDGE)
+            return self.execute_verification_workflow(agents, **kwargs)
+        else:
+            pass
+        judge = first_agent_with_role(agents, Role.JUDGE)
         if judge is None:
             raise ValueError("Debate budget closeout requires a Judge")
+        else:
+            pass
         try:
-            result = self._run_verification_workflow(agents, **kwargs)
+            result = self.execute_verification_workflow(agents, **kwargs)
         except OutputTokenReserveReached:
             result = None
         if result is not None and (self.state.verdict is not None or budget.remaining > 8192
                                    or result.stop_reason == StopReason.TOOL_BUDGET_EXHAUSTED):
             return result
+        else:
+            pass
         outputs = [{"tool": event.tool, "output": event.output}
                    for event in self.state.tool_events[start:]]
-        return self._run_budget_closeout(agents, budget=budget, outputs=outputs)
+        return self.run_budget_closeout(agents, budget=budget, outputs=outputs)
 
-    def _run_budget_closeout(
+    def run_budget_closeout(
         self, agents: Sequence[Agent], *, budget: _OutputTokenBudget, outputs: list[dict],
     ) -> LoopResult:
         """Spend reserved tokens on existing evidence, never additional probes."""
-        experimenter = _first_agent_with_role(agents, Role.EXPERIMENTER)
-        skeptic = _first_agent_with_role(agents, Role.SKEPTIC)
-        judge = _first_agent_with_role(agents, Role.JUDGE)
+        experimenter = first_agent_with_role(agents, Role.EXPERIMENTER)
+        skeptic = first_agent_with_role(agents, Role.SKEPTIC)
+        judge = first_agent_with_role(agents, Role.JUDGE)
         assert judge is not None
         started_remaining = budget.remaining
         try:
@@ -292,16 +328,20 @@ class AgenticOrchestrator:
                 self._closeout_tools = frozenset({"finalize_probe_evidence", "append_evidence",
                     "update_claim_status", "read_claim_ledger", "retrieve_experiment_history"})
                 outputs.extend(self.run_agent_once(experimenter))
+            else:
+                pass
             if skeptic is not None:
                 budget.debate_phase = "review"
-                self._record_skeptic_final_review_request()
+                self.record_skeptic_final_review_request()
                 self.state.convergence["reason"] += (
                     " This is budget closeout: audit whether the evidence really addresses each claim "
                     "and is in-domain; do not treat missing evidence as a pass.")
                 self._closeout_tools = frozenset({"record_no_new_claims", "record_claim",
                                                  "read_claim_ledger", "retrieve_experiment_history"})
                 outputs.extend(self.run_agent_once(skeptic))
-            notice = self._close_out_for_forced_verdict()
+            else:
+                pass
+            notice = self.close_out_for_forced_verdict()
             notice["reason"] = ("The output-token exploration allowance is spent. Record a verdict now "
                                 "using only the existing evidence. Material unresolved questions require "
                                 "needs_more_evidence; budget exhaustion is never evidence for trust or reject.")
@@ -316,11 +356,13 @@ class AgenticOrchestrator:
                     "skeptic_signed_off": notice["skeptic_signed_off"],
                 }
                 return LoopResult(outputs, self._debate_round, StopReason.VERDICT_RECORDED)
+            else:
+                pass
             return LoopResult(outputs, self._debate_round, StopReason.OUTPUT_BUDGET_CLOSEOUT)
         finally:
             self._closeout_tools = None
 
-    def _run_verification_workflow(
+    def execute_verification_workflow(
         self,
         agents: Sequence[Agent],
         *,
@@ -335,190 +377,222 @@ class AgenticOrchestrator:
     ) -> LoopResult:
         if max_debate_rounds < 1:
             raise ValueError("max_debate_rounds must be >= 1")
+        else:
+            pass
         if max_claim_rounds < 1:
             raise ValueError("max_claim_rounds must be >= 1")
+        else:
+            pass
         if max_claim_rounds_per_claim < 1:
             raise ValueError("max_claim_rounds_per_claim must be >= 1")
+        else:
+            pass
         if min_debate_rounds_before_judge < 1:
             raise ValueError("min_debate_rounds_before_judge must be >= 1")
+        else:
+            pass
 
         outputs: list[dict] = []
         start_tool_events = len(self.state.tool_events)
         debate_agents = [
             agent
             for agent in agents
-            if _role_value(agent.role) not in {Role.EXPERIMENTER.value, Role.JUDGE.value}
+            if role_name(agent.role) not in {Role.EXPERIMENTER.value, Role.JUDGE.value}
         ]
-        experimenter = _first_agent_with_role(agents, Role.EXPERIMENTER)
-        judge = _first_agent_with_role(agents, Role.JUDGE)
-        skeptic = _first_agent_with_role(agents, Role.SKEPTIC)
-        describer = _first_agent_with_role(agents, Role.DESCRIBER)
+        experimenter = first_agent_with_role(agents, Role.EXPERIMENTER)
+        judge = first_agent_with_role(agents, Role.JUDGE)
+        skeptic = first_agent_with_role(agents, Role.SKEPTIC)
+        describer = first_agent_with_role(agents, Role.DESCRIBER)
 
         for debate_round in range(1, max_debate_rounds + 1):
             self._debate_round = debate_round
             for agent in debate_agents:
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, debate_round - 1, StopReason.TOOL_BUDGET_EXHAUSTED)
-                stop_reason = self._run_agent_and_check_verdict(
+                else:
+                    pass
+                stop_reason = self.run_agent_and_check_verdict(
                     agent, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
                 )
                 if stop_reason is not None:
                     return LoopResult(outputs, debate_round, stop_reason)
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                else:
+                    pass
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, debate_round, StopReason.TOOL_BUDGET_EXHAUSTED)
+                else:
+                    pass
 
             claim_rounds = 0
-            claim_round_budget = self._claim_round_budget(
+            claim_round_budget = self.compute_claim_round_budget(
                 max_claim_rounds=max_claim_rounds,
                 max_claim_rounds_per_claim=max_claim_rounds_per_claim,
             )
-            # On the last round a stalled coverage loop must not end the run with
-            # no verdict: stop probing and fall through to the Judge, which is
-            # then told what was left unresolved.
+            # On the last round, disclose unresolved claims to the Judge instead of stopping.
             can_force_verdict = judge is not None and debate_round >= max_debate_rounds
 
-            def _coverage_stop(reason: StopReason) -> LoopResult | None:
+            def coverage_stop(reason: StopReason) -> LoopResult | None:
                 return None if can_force_verdict else LoopResult(outputs, debate_round, reason)
 
             while require_claim_coverage and self.open_claim_ids():
                 if experimenter is None:
-                    result = _coverage_stop(StopReason.CLAIM_COVERAGE_REQUIRED)
+                    result = coverage_stop(StopReason.CLAIM_COVERAGE_REQUIRED)
                     if result is not None:
                         return result
+                    else:
+                        pass
                     break
+                else:
+                    pass
                 force_probe_consumption = claim_rounds >= claim_round_budget and self.has_unconsumed_probe_events()
                 if claim_rounds >= claim_round_budget and not force_probe_consumption:
-                    result = _coverage_stop(StopReason.CLAIM_COVERAGE_REQUIRED)
+                    result = coverage_stop(StopReason.CLAIM_COVERAGE_REQUIRED)
                     if result is not None:
                         return result
+                    else:
+                        pass
                     break
-                # A blown tool budget is a hard resource limit, not a debate
-                # outcome, so it still stops the run outright.
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                else:
+                    pass
+                # Tool limits remain hard limits during closeout.
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, debate_round, StopReason.TOOL_BUDGET_EXHAUSTED)
+                else:
+                    pass
 
-                before_claims = self._claim_progress_signature()
-                before_description = self._description_progress_signature()
+                before_claims = self.claim_progress_signature()
+                before_description = self.description_progress_signature()
                 before_tool_events = len(self.state.tool_events)
-                stop_reason = self._run_agent_and_check_verdict(
+                stop_reason = self.run_agent_and_check_verdict(
                     experimenter, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
                 )
                 claim_rounds += 1
 
                 if stop_reason is not None:
                     return LoopResult(outputs, debate_round, stop_reason)
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                else:
+                    pass
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, debate_round, StopReason.TOOL_BUDGET_EXHAUSTED)
-                claims_changed = self._claim_progress_signature() != before_claims
-                description_changed = self._description_progress_signature() != before_description
-                probe_output_added = self._has_new_probe_event_since(before_tool_events)
+                else:
+                    pass
+                claims_changed = self.claim_progress_signature() != before_claims
+                description_changed = self.description_progress_signature() != before_description
+                probe_output_added = self.has_new_probe_event_since(before_tool_events)
                 if force_probe_consumption and not claims_changed:
-                    result = _coverage_stop(StopReason.PROBE_OUTPUT_UNCONSUMED)
+                    result = coverage_stop(StopReason.PROBE_OUTPUT_UNCONSUMED)
                     if result is not None:
                         return result
+                    else:
+                        pass
                     break
+                else:
+                    pass
                 if not claims_changed and not probe_output_added and not description_changed:
-                    result = _coverage_stop(StopReason.CLAIM_COVERAGE_STALLED)
+                    result = coverage_stop(StopReason.CLAIM_COVERAGE_STALLED)
                     if result is not None:
                         return result
+                    else:
+                        pass
                     break
+                else:
+                    pass
 
             if judge is not None:
-                # On the last round the run must end with a verdict rather than
-                # a stop reason, so the gates below stop blocking and whatever is
-                # still unresolved is disclosed to the Judge instead.
+                # The final decision must disclose unresolved evidence after review gates stop blocking.
                 final_round = debate_round >= max_debate_rounds
 
                 if require_claim_coverage and self.open_claim_ids() and not final_round:
                     continue
+                else:
+                    pass
                 if debate_round < min_debate_rounds_before_judge:
-                    self._record_internal_more_debate_request(
+                    self.record_internal_more_debate_request(
                         reason="minimum debate rounds before Judge not reached",
                     )
                     continue
+                else:
+                    pass
 
-                # The Skeptic's other speaking slot is at the top of the round,
-                # before the Experimenter runs, so any probe run afterwards
-                # invalidates a sign-off made there. Without a turn here the gate
-                # below could never open in a round where the Experimenter did
-                # any work, and the Judge would never be reached. Run the Skeptic
-                # now, once the evidence it has to review actually exists. If it
-                # raises new claims instead of signing off, the gate below sends
-                # the run into another round, which is the intended outcome.
-                if skeptic is not None and not self._skeptic_review_current():
-                    # Mark the turn as a review so the Skeptic switches out of
-                    # hypothesis-generation mode. Without this it arrives with
-                    # its usual "raise concrete bug hypotheses" instructions and
-                    # tends to open a fresh claim here, which sends the run into
-                    # another round instead of letting the Judge rule.
-                    #
-                    # Only when there is something to review. An empty ledger
-                    # skips the claim-coverage loop entirely, so a Skeptic turn
-                    # spent reading rather than recording dropped the run here on
-                    # round 1 of 4, with the Experimenter never having spoken and
-                    # no probe ever run -- and told the Skeptic to close out. It
-                    # answered "the ledger is empty and no probes have been run,
-                    # so I'm recording ... rather than closing with nothing",
-                    # which is the right call but not one to depend on: a model
-                    # that complied would have handed the Judge a verdict backed
-                    # by nothing at all. With nothing to review, let the Skeptic
-                    # arrive with its normal instructions and do its actual job.
-                    if self.state.claims or self._has_new_probe_event_since(0):
-                        self._record_skeptic_final_review_request()
-                    stop_reason = self._run_agent_and_check_verdict(
+                # The Skeptic must review evidence produced after its opening turn.
+                if skeptic is not None and not self.skeptic_review_current():
+                    # Review requires claims or probes; an empty ledger still needs investigation.
+                    if self.state.claims or self.has_new_probe_event_since(0):
+                        self.record_skeptic_final_review_request()
+                    else:
+                        pass
+                    stop_reason = self.run_agent_and_check_verdict(
                         skeptic, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
                     )
                     if stop_reason is not None:
                         return LoopResult(outputs, debate_round, stop_reason)
-                    if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                    else:
+                        pass
+                    if self.tool_budget_exhausted(start_tool_events, tool_budget):
                         return LoopResult(outputs, debate_round, StopReason.TOOL_BUDGET_EXHAUSTED)
+                    else:
+                        pass
                     if require_claim_coverage and self.open_claim_ids() and not final_round:
                         continue
+                    else:
+                        pass
+                else:
+                    pass
 
-                if skeptic is not None and not self._skeptic_review_current() and not final_round:
-                    self._record_internal_more_debate_request(
+                if skeptic is not None and not self.skeptic_review_current() and not final_round:
+                    self.record_internal_more_debate_request(
                         reason="Skeptic must review the latest evidence and call record_no_new_claims before Judge",
                     )
                     continue
+                else:
+                    pass
 
                 forced_context: dict[str, JsonValue] | None = None
                 if final_round:
-                    # Discloses anything still open (and whether the Skeptic ever
-                    # signed off) to the Judge, and settles the ledger enough for
-                    # record_verdict to accept any of its three verdicts.
-                    notice = self._close_out_for_forced_verdict()
+                    # Unresolved claims must remain visible when the Judge is forced to decide.
+                    notice = self.close_out_for_forced_verdict()
                     forced_context = {
                         "unresolved_claims": notice["unresolved_claims"],
                         "skeptic_signed_off": notice["skeptic_signed_off"],
                     }
                 else:
                     self.state.convergence = None
-                stop_reason = self._run_judge_until_decision(
+                stop_reason = self.run_judge_until_decision(
                     judge, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
                 )
                 if forced_context is not None and self.state.verdict is not None:
-                    # record_verdict clears `convergence`, so without this the
-                    # persisted run would not show that this verdict was reached
-                    # under a spent budget. A "trust" returned alongside three
-                    # unresolved claims is not the same result as one returned
-                    # after a clean sign-off, and a reader has to be able to tell.
+                    # Preserve budget exhaustion after record_verdict clears convergence.
                     self.state.verdict["forced_final_round"] = cast(JsonValue, forced_context)
+                else:
+                    pass
                 if stop_reason is not None:
                     return LoopResult(outputs, debate_round, stop_reason)
-                if self._tool_budget_exhausted(start_tool_events, tool_budget):
+                else:
+                    pass
+                if self.tool_budget_exhausted(start_tool_events, tool_budget):
                     return LoopResult(outputs, debate_round, StopReason.TOOL_BUDGET_EXHAUSTED)
-                if self._more_debate_requested():
+                else:
+                    pass
+                if self.more_debate_requested():
                     if debate_round < max_debate_rounds:
                         continue
+                    else:
+                        pass
                     return LoopResult(outputs, debate_round, StopReason.MORE_DEBATE_REQUESTED)
+                else:
+                    pass
             elif stop_when_no_open_claims and self.state.claims and not self.has_open_claims():
                 return LoopResult(outputs, debate_round, StopReason.NO_OPEN_CLAIMS)
+            else:
+                pass
 
         if require_claim_coverage and self.open_claim_ids():
             return LoopResult(outputs, max_debate_rounds, StopReason.CLAIM_COVERAGE_REQUIRED)
+        else:
+            pass
         return LoopResult(outputs, max_debate_rounds, StopReason.MAX_ROUNDS_EXHAUSTED)
 
-    def _run_judge_until_decision(
+    def run_judge_until_decision(
         self,
         judge: Agent,
         *,
@@ -527,41 +601,29 @@ class AgenticOrchestrator:
         stop_on_verdict: bool,
         max_turns: int = 3,
     ) -> StopReason | None:
-        """Let the Judge keep the floor until it actually decides something.
-
-        Every other role gets to work until it is done: the Experimenter has the
-        claim-coverage loop, the Describer is drained up to max_turns. The Judge
-        had a single turn per round, so a turn spent on inspect_problem or
-        read_artifact_file -- which its own instructions tell it to use when it
-        needs context -- ended the round with nothing recorded. Give it several
-        turns, stopping as soon as it records a verdict, asks for more debate, or
-        stops making progress.
-        """
+        """Allow context-reading turns before a decision. Stop when the agent decides, requests another round, or makes no tool progress."""
         for _ in range(max_turns):
             before_tool_events = len(self.state.tool_events)
-            stop_reason = self._run_agent_and_check_verdict(
+            stop_reason = self.run_agent_and_check_verdict(
                 judge, outputs=outputs, describer=describer, stop_on_verdict=stop_on_verdict,
             )
             if stop_reason is not None:
                 return stop_reason
-            if self.state.verdict is not None or self._more_debate_requested():
+            else:
+                pass
+            if self.state.verdict is not None or self.more_debate_requested():
                 return None
+            else:
+                pass
             if len(self.state.tool_events) == before_tool_events:
-                # A turn that called nothing will not call anything next time
-                # either; spending more budget on it is waste.
+                # Stop spending turns when the agent makes no tool progress.
                 return None
+            else:
+                pass
         return None
 
-    def _close_out_for_forced_verdict(self) -> dict[str, JsonValue]:
-        """Hand an exhausted run to the Judge instead of ending with no verdict.
-
-        On the last debate round the run must produce a verdict, so anything the
-        debate never settled is disclosed rather than hidden: each still-open
-        claim gets an explicit "never resolved" evidence entry and moves to
-        inconclusive (record_verdict refuses trust/reject while claims are open,
-        and ClaimLedger refuses a status change with no supporting evidence), and
-        the returned notice tells the Judge exactly what was left hanging.
-        """
+    def close_out_for_forced_verdict(self) -> dict[str, JsonValue]:
+        """Mark unresolved claims as inconclusive before a forced decision. Budget exhaustion is not evidence that a claim is false."""
         from .ledger import ClaimLedger
         from .state import utc_now_iso
 
@@ -590,13 +652,13 @@ class AgenticOrchestrator:
                 "further concerns. Weigh both when choosing the verdict and say so in the reason."
             ),
             "unresolved_claims": cast(JsonValue, unresolved),
-            "skeptic_signed_off": self._skeptic_review_current(),
+            "skeptic_signed_off": self.skeptic_review_current(),
             "created_at": utc_now_iso(),
         }
         self.state.convergence = notice
         return notice
 
-    def _record_skeptic_final_review_request(self) -> None:
+    def record_skeptic_final_review_request(self) -> None:
         """Signal the Skeptic that this turn is a review, not a new attack round."""
         from .state import utc_now_iso
 
@@ -611,7 +673,7 @@ class AgenticOrchestrator:
             "created_at": utc_now_iso(),
         }
 
-    def _record_internal_more_debate_request(self, *, reason: str) -> None:
+    def record_internal_more_debate_request(self, *, reason: str) -> None:
         from .state import utc_now_iso
 
         self.state.convergence = {
@@ -621,27 +683,23 @@ class AgenticOrchestrator:
             "created_at": utc_now_iso(),
         }
 
-    def _more_debate_requested(self) -> bool:
+    def more_debate_requested(self) -> bool:
         return bool(self.state.convergence and self.state.convergence.get("request") == "more_debate")
 
-    def _skeptic_review_current(self) -> bool:
+    def skeptic_review_current(self) -> bool:
         review = self.state.skeptic_review
         if not review or review.get("decision") != "no_new_claims":
             return False
+        else:
+            pass
         reviewed_count = review.get("reviewed_tool_event_count")
         if not isinstance(reviewed_count, int) or reviewed_count < 0:
             return False
+        else:
+            pass
 
-        # Tools that introduce new evidence about the kernel's behavior, and so
-        # invalidate a review made before they ran.
-        #
-        # request_description / record_description_update are deliberately NOT
-        # here. They clarify the contract rather than produce new evidence, and
-        # the orchestrator drains pending description tasks automatically after
-        # every non-Describer turn -- including right after the Skeptic's. With
-        # them in this set, a Skeptic that asked a question and signed off in the
-        # same turn had its own sign-off invalidated by the answer it asked for,
-        # permanently blocking the Judge.
+        # New runtime or claim evidence invalidates the review. Description responses do not,
+        # because they can answer a request made during the review turn itself.
         stale_tools = {
             "record_claim",
             "append_evidence",
@@ -653,11 +711,11 @@ class AgenticOrchestrator:
         return not any(event.tool in stale_tools for event in self.state.tool_events[reviewed_count:])
 
     def has_open_claims(self) -> bool:
-        return any(_status_value(claim.status) == ClaimStatus.OPEN.value for claim in self.state.claims)
+        return any(status_value(claim.status) == ClaimStatus.OPEN.value for claim in self.state.claims)
 
     def has_open_description_tasks(self) -> bool:
         return any(
-            _status_value(task.status) == DescriptionTaskStatus.OPEN.value
+            status_value(task.status) == DescriptionTaskStatus.OPEN.value
             for task in self.state.description_tasks
         )
 
@@ -665,17 +723,17 @@ class AgenticOrchestrator:
         return [
             claim.id
             for claim in self.state.claims
-            if _status_value(claim.status) == ClaimStatus.OPEN.value
+            if status_value(claim.status) == ClaimStatus.OPEN.value
         ]
 
     def has_unconsumed_probe_events(self) -> bool:
-        return bool(self._unconsumed_probe_event_ids())
+        return bool(self.unconsumed_probe_event_ids())
 
-    def _claim_round_budget(self, *, max_claim_rounds: int, max_claim_rounds_per_claim: int) -> int:
+    def compute_claim_round_budget(self, *, max_claim_rounds: int, max_claim_rounds_per_claim: int) -> int:
         open_claim_count = len(self.open_claim_ids())
         return max(max_claim_rounds, open_claim_count * max_claim_rounds_per_claim)
 
-    def _unconsumed_probe_event_ids(self) -> set[str]:
+    def unconsumed_probe_event_ids(self) -> set[str]:
         consumed_event_ids = {
             evidence.tool_event_id
             for claim in self.state.claims
@@ -686,23 +744,23 @@ class AgenticOrchestrator:
             event.id
             for event in self.state.tool_events
             if event.tool == "run_claim_probe"
-            and _status_value(event.status) == "ok"
+            and status_value(event.status) == "ok"
             and event.output.get("claim_id")
             and event.id not in consumed_event_ids
         }
 
-    def _tool_budget_exhausted(self, start_tool_events: int, tool_budget: int | None) -> bool:
+    def tool_budget_exhausted(self, start_tool_events: int, tool_budget: int | None) -> bool:
         return tool_budget is not None and len(self.state.tool_events) - start_tool_events >= tool_budget
 
-    def _claim_progress_signature(self) -> tuple[tuple[str, str, int], ...]:
+    def claim_progress_signature(self) -> tuple[tuple[str, str, int], ...]:
         return tuple(
-            (claim.id, _status_value(claim.status), len(claim.evidence))
+            (claim.id, status_value(claim.status), len(claim.evidence))
             for claim in self.state.claims
         )
 
-    def _description_progress_signature(self) -> tuple[tuple[tuple[str, str, str], ...], int, tuple[int, ...]]:
+    def description_progress_signature(self) -> tuple[tuple[tuple[str, str, str], ...], int, tuple[int, ...]]:
         return (
-            tuple((task.id, _status_value(task.status), task.response_summary) for task in self.state.description_tasks),
+            tuple((task.id, status_value(task.status), task.response_summary) for task in self.state.description_tasks),
             len(self.state.description_updates),
             (
                 len(self.state.description_model.contract_model),
@@ -713,51 +771,40 @@ class AgenticOrchestrator:
             ),
         )
 
-    def _has_new_probe_event_since(self, start_index: int) -> bool:
+    def has_new_probe_event_since(self, start_index: int) -> bool:
         return any(event.tool in {"run_python_probe", "run_claim_probe"} for event in self.state.tool_events[start_index:])
 
     def persist(self, *, stop_reason: str | None = None) -> PersistedRun:
         return persist_run(self.state, self.run_dir, stop_reason=stop_reason)
 
 
-def _first_agent_with_role(agents: Sequence[Agent], role: Role) -> Agent | None:
+def first_agent_with_role(agents: Sequence[Agent], role: Role) -> Agent | None:
     for agent in agents:
-        if _role_value(agent.role) == role.value:
+        if role_name(agent.role) == role.value:
             return agent
+        else:
+            pass
     return None
 
 
-def _role_value(role) -> str:
+def role_name(role) -> str:
     return role.value if hasattr(role, "value") else str(role)
 
 
-def _status_value(status) -> str:
+def status_value(status) -> str:
     return status.value if hasattr(status, "value") else str(status)
 
 
 def build_context_response(entry: str) -> AgentResponse:
-    """Build the deterministic context-loading action for an entry.
-
-    This is not a verification battery. It only loads the artifact and basic
-    source/spec context so agents can reason over concrete material.
-    """
+    """Load verification inputs without making a correctness decision."""
     return AgentResponse(
         message="Loading artifact context for the agent.",
         tool_calls=[
             ToolCall(tool="load_artifact", args={"entry": entry}),
             ToolCall(tool="inspect_problem", args={"entry": entry}),
-            # The file list costs nothing and is the difference between an agent
-            # that knows the artifact holds three files and one that spends an
-            # LLM round-trip finding out. A Skeptic did exactly that, fetching a
-            # 68-byte meta.json and re-reading kernel lines it already had; the
-            # turn produced no claim, which left the ledger empty and skipped the
-            # Experimenter for the whole round.
+            # Expose available files to avoid a separate discovery turn.
             ToolCall(tool="list_artifact_files", args={"entry": entry}),
             ToolCall(tool="read_artifact_file", args={"entry": entry, "path": "meta.json"}),
-            # inspect_kernel_source is deliberately NOT called here. load_artifact
-            # already carries the whole file, and the prompt now numbers it, so
-            # calling this too put two copies of the same source in the prompt --
-            # about 4,300 tokens re-sent on every subsequent turn. The tool stays
-            # available for a kernel too long to render in full.
+            # load_artifact already supplies source, so another read would duplicate it in the prompt.
         ],
     )

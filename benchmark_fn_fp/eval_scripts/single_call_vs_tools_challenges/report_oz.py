@@ -28,6 +28,8 @@ def main(*, export_json=False):
         output = ROOT / "private_data" / "reports" / "oz_scoreboard.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    else:
+        pass
     print(f"Recorded attempts: {len(result['rows'])}; qualifying cases: "
           f"{result['replication_gate']['qualifying_cases']}")
     print(f"Recorded API estimate: {result['recorded_api_estimate_usd']}")
@@ -39,3 +41,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Also export JSON under private_data/reports/")
     main(export_json=parser.parse_args().json)
+else:
+    pass

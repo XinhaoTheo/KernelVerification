@@ -21,7 +21,7 @@ ARMS = {"single_call", "solo", "debate"}
 META = "trace_meta.json"
 
 
-def _digest(data):
+def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
@@ -29,43 +29,59 @@ def file_hashes(directory):
     """Inventory regular files; refuse aliases before moving any trace."""
     if directory.is_symlink():
         raise ValueError(f"Symlink in trace inventory: {directory}")
+    else:
+        pass
     result = {}
     for path in sorted(directory.rglob("*")):
         if path.is_symlink():
             raise ValueError(f"Symlink in trace inventory: {path}")
+        else:
+            pass
         if path.is_file():
-            result[path.relative_to(directory).as_posix()] = _digest(path.read_bytes())
+            result[path.relative_to(directory).as_posix()] = digest(path.read_bytes())
         elif not path.is_dir():
             raise ValueError(f"Non-regular trace artifact: {path}")
+        else:
+            pass
     return result
 
 
-def _directories(root):
+def directories(root):
     base = root / "traces_glm"
     if not base.is_dir() or base.is_symlink():
         raise ValueError(f"Expected a real traces_glm directory: {base}")
+    else:
+        pass
     result = []
     for case in sorted(base.glob("case_*")):
         if not re.fullmatch(r"case_\d+", case.name) or not case.is_dir() or case.is_symlink():
             raise ValueError(f"Unexpected case directory: {case}")
+        else:
+            pass
         for arm in sorted(case.iterdir()):
             if not arm.is_dir() or arm.is_symlink() or arm.name not in ARMS:
                 raise ValueError(f"Unexpected arm entry: {arm}")
+            else:
+                pass
             for trial in sorted(arm.iterdir()):
                 if not trial.is_dir() or trial.is_symlink():
                     raise ValueError(f"Unexpected trial entry: {trial}")
+                else:
+                    pass
                 result.append(trial)
     return result
 
 
-def _sort_key(meta, path):
+def sort_key(meta, path):
     key = meta.get("selection_sort_key", [meta.get("created_at") or "", path])
     if not isinstance(key, list) or len(key) != 2 or not all(isinstance(v, str) for v in key):
         raise ValueError(f"Invalid selection_sort_key for {path}")
+    else:
+        pass
     return key
 
 
-def _metadata_text(row):
+def metadata_text(row):
     metadata = json.loads(row["original_metadata_text"])
     metadata.update(row["metadata_updates"])
     return json.dumps(metadata, indent=2, ensure_ascii=False) + "\n"
@@ -74,11 +90,11 @@ def _metadata_text(row):
 def build_plan(root):
     root = Path(root).resolve()
     grouped = defaultdict(list)
-    for directory in _directories(root):
+    for directory in directories(root):
         original = (directory / META).read_bytes().decode("utf-8")
         meta = json.loads(original)
         relative = directory.relative_to(root).as_posix()
-        grouped[directory.parent].append((directory, meta, original, _sort_key(meta, relative)))
+        grouped[directory.parent].append((directory, meta, original, sort_key(meta, relative)))
     runs = []
     for parent, trials in sorted(grouped.items(), key=lambda item: (
             int(item[0].parent.name.removeprefix("case_")), item[0].name)):
@@ -103,7 +119,7 @@ def build_plan(root):
                 "original_metadata_text": original,
                 "metadata_updates": updates,
             }
-            row["metadata_changed"] = original != _metadata_text(row)
+            row["metadata_changed"] = original != metadata_text(row)
             runs.append(row)
     return {
         "schema_version": 1,
@@ -119,10 +135,12 @@ def build_plan(root):
     }
 
 
-def _write_plan(path, plan):
+def write_plan(path, plan):
     path = Path(path)
     if path.is_symlink():
         raise ValueError(f"Refusing symlink manifest: {path}")
+    else:
+        pass
     # A killed process can leave a temporary file behind. Unique, exclusive
     # names let the last durable phase resume without overwriting that file.
     temporary = path.with_name(path.name + f".tmp_{uuid.uuid4().hex}")
@@ -134,50 +152,70 @@ def _write_plan(path, plan):
         temporary.unlink(missing_ok=True)
 
 
-def _path(root, relative):
+def trial_path(root, relative):
     path = Path(relative)
     if path.is_absolute() or len(path.parts) != 4 or path.parts[0] != "traces_glm" or ".." in path.parts:
         raise ValueError(f"Invalid manifest trace path: {relative}")
+    else:
+        pass
     if not re.fullmatch(r"case_\d+", path.parts[1]) or path.parts[2] not in ARMS:
         raise ValueError(f"Invalid manifest trace identity: {relative}")
+    else:
+        pass
     result = root / path
     if any(p.is_symlink() for p in (result, result.parent, result.parent.parent, root / "traces_glm")):
         raise ValueError(f"Symlink in manifest trace path: {relative}")
+    else:
+        pass
     return result
 
 
-def _expected(row, *, updated):
+def expected(row, *, updated):
     result = dict(row["original_sha256"])
     if updated:
-        result[META] = _digest(_metadata_text(row).encode())
+        result[META] = digest(metadata_text(row).encode())
+    else:
+        pass
     return result
 
 
-def _check(directory, row, *, allow_updated=False):
+def check(directory, row, *, allow_updated=False):
     actual = file_hashes(directory)
-    allowed = [_expected(row, updated=False)]
+    allowed = [expected(row, updated=False)]
     if allow_updated:
-        allowed.append(_expected(row, updated=True))
+        allowed.append(expected(row, updated=True))
+    else:
+        pass
     if actual not in allowed:
         raise ValueError(f"Trace changed since reviewed manifest: {directory}")
+    else:
+        pass
 
 
-def _move(source, destination):
+def move(source, destination):
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(f"Refusing to overwrite trace destination: {destination}")
+    else:
+        pass
     source.rename(destination)
 
 
-def _validate(root, plan):
+def validate(root, plan):
     if plan.get("migration") != "glm_numeric_trials" or plan.get("benchmark_root") != str(root):
         raise ValueError("Manifest belongs to a different migration or benchmark root")
+    else:
+        pass
     sources, destinations = set(), set()
     for row in plan["runs"]:
-        source, destination = _path(root, row["source"]), _path(root, row["destination"])
+        source, destination = trial_path(root, row["source"]), trial_path(root, row["destination"])
         if source.parent != destination.parent or not re.fullmatch(r"r[1-9]\d*", destination.name):
             raise ValueError("Trial normalization cannot change a case/arm or use a nonnumeric trial")
+        else:
+            pass
         if source in sources or destination in destinations:
             raise ValueError("Duplicate source or destination in manifest")
+        else:
+            pass
         sources.add(source)
         destinations.add(destination)
         old = json.loads(row["original_metadata_text"])
@@ -185,10 +223,14 @@ def _validate(root, plan):
         if updates != {"trial": destination.name, "trial_sequence": int(destination.name[1:]),
                        "original_trial": old.get("original_trial", old.get("trial", source.name)),
                        "original_trace_path": old.get("original_trace_path", row["source"]),
-                       "selection_sort_key": _sort_key(old, row["source"])}:
+                       "selection_sort_key": sort_key(old, row["source"])}:
             raise ValueError("Manifest metadata updates differ from the allowed provenance fields")
-        if row["original_sha256"].get(META) != _digest(row["original_metadata_text"].encode()):
+        else:
+            pass
+        if row["original_sha256"].get(META) != digest(row["original_metadata_text"].encode()):
             raise ValueError("Original metadata text does not match its saved hash")
+        else:
+            pass
     return sources, destinations
 
 
@@ -196,89 +238,133 @@ def apply_plan(root, plan_path):
     """Apply or resume the reviewed manifest, checking all payloads at each phase."""
     root, plan_path = Path(root).resolve(), Path(plan_path)
     plan = json.loads(plan_path.read_text())
-    sources, destinations = _validate(root, plan)
+    sources, destinations = validate(root, plan)
     rows = plan["runs"]
     if plan["status"] == "completed":
-        if set(_directories(root)) != destinations:
+        if set(directories(root)) != destinations:
             raise ValueError("Completed manifest no longer matches trial directories")
+        else:
+            pass
         for row in rows:
-            if file_hashes(root / row["destination"]) != _expected(row, updated=True):
+            if file_hashes(root / row["destination"]) != expected(row, updated=True):
                 raise ValueError(f"Completed trace changed: {row['destination']}")
+            else:
+                pass
         return plan
+    else:
+        pass
     if plan["status"] == "planned":
-        if set(_directories(root)) != sources:
+        if set(directories(root)) != sources:
             raise ValueError("Trial inventory changed since reviewed manifest")
+        else:
+            pass
         for row in rows:
-            _check(root / row["source"], row)
+            check(root / row["source"], row)
         for dest in destinations - sources:
             if dest.exists() or dest.is_symlink():
                 raise FileExistsError(f"Unplanned destination exists: {dest}")
+            else:
+                pass
         staging_name = f"traces_glm/.normalize_trials_{uuid.uuid4().hex}"
         if (root / staging_name).exists() or (root / staging_name).is_symlink():
             raise FileExistsError("Migration staging path already exists")
+        else:
+            pass
         plan.update(status="in_progress", phase="staging", staging_dir=staging_name)
-        _write_plan(plan_path, plan)
+        write_plan(plan_path, plan)
     elif plan["status"] != "in_progress":
         raise ValueError(f"Cannot apply manifest status: {plan['status']}")
+    else:
+        pass
 
     staging_relative = plan.get("staging_dir", "")
     if not re.fullmatch(r"traces_glm/\.normalize_trials_[0-9a-f]{32}", staging_relative):
         raise ValueError("Invalid migration staging path")
+    else:
+        pass
     staging = root / staging_relative
     if staging.is_symlink():
         raise ValueError("Migration staging path is a symlink")
+    else:
+        pass
     staging.mkdir(exist_ok=True)
     staged = [staging / f"{i:06d}" for i in range(len(rows))]
     allowed_staging = {p.name for p in staged}
     if plan["phase"] == "metadata":
         allowed_staging.update(f".metadata_{i:06d}.tmp" for i in range(len(rows)))
+    else:
+        pass
     if any(p.is_symlink() or p.name not in allowed_staging for p in staging.iterdir()):
         raise ValueError("Unexpected artifacts in migration staging directory")
+    else:
+        pass
     # Phase boundaries are persisted before advancing. A restart can determine
     # each row's location from its private staging slot, even for r1/r2 cycles.
     if plan["phase"] == "staging":
         expected_live = {root / row["source"] for row, stage in zip(rows, staged) if not stage.exists()}
-        if set(_directories(root)) != expected_live:
+        if set(directories(root)) != expected_live:
             raise ValueError("Unexpected trace directories during staging")
+        else:
+            pass
         for row, stage in zip(rows, staged):
-            _check(stage if stage.exists() else root / row["source"], row)
+            check(stage if stage.exists() else root / row["source"], row)
         for row, stage in zip(rows, staged):
             if not stage.exists():
-                _move(root / row["source"], stage)
+                move(root / row["source"], stage)
+            else:
+                pass
         plan["phase"] = "placing"
-        _write_plan(plan_path, plan)
+        write_plan(plan_path, plan)
+    else:
+        pass
     if plan["phase"] == "placing":
         expected_live = {root / row["destination"] for row, stage in zip(rows, staged) if not stage.exists()}
-        if set(_directories(root)) != expected_live:
+        if set(directories(root)) != expected_live:
             raise ValueError("Unexpected trace directories during placement")
+        else:
+            pass
         for row, stage in zip(rows, staged):
-            _check(stage if stage.exists() else root / row["destination"], row)
+            check(stage if stage.exists() else root / row["destination"], row)
         for row, stage in zip(rows, staged):
             if stage.exists():
-                _move(stage, root / row["destination"])
+                move(stage, root / row["destination"])
+            else:
+                pass
         plan["phase"] = "metadata"
-        _write_plan(plan_path, plan)
+        write_plan(plan_path, plan)
+    else:
+        pass
     if plan["phase"] != "metadata":
         raise ValueError(f"Unknown migration phase: {plan['phase']}")
-    if set(_directories(root)) != destinations:
+    else:
+        pass
+    if set(directories(root)) != destinations:
         raise ValueError("Unexpected trace directories before metadata update")
+    else:
+        pass
     for row in rows:
-        _check(root / row["destination"], row, allow_updated=True)
+        check(root / row["destination"], row, allow_updated=True)
     for i, row in enumerate(rows):
         dest = root / row["destination"] / META
-        updated = _metadata_text(row)
+        updated = metadata_text(row)
         if dest.read_text() != updated:
             temporary = staging / f".metadata_{i:06d}.tmp"
             if temporary.is_symlink():
                 raise ValueError("Metadata temporary path is a symlink")
+            else:
+                pass
             temporary.write_text(updated)
             temporary.replace(dest)
+        else:
+            pass
     for row in rows:
-        if file_hashes(root / row["destination"]) != _expected(row, updated=True):
+        if file_hashes(root / row["destination"]) != expected(row, updated=True):
             raise ValueError(f"Final payload verification failed: {row['destination']}")
+        else:
+            pass
     staging.rmdir()  # Never recursively delete unexpected artifacts.
     plan.update(status="completed", phase="completed", completed_at=datetime.now(timezone.utc).isoformat())
-    _write_plan(plan_path, plan)
+    write_plan(plan_path, plan)
     return plan
 
 
@@ -295,10 +381,16 @@ def main(argv=None):
             previous = json.loads(args.plan.read_text())
             if previous.get("status") == "in_progress":
                 raise ValueError("An interrupted migration must be resumed with --apply, not replanned")
+            else:
+                pass
             if previous.get("status") == "completed":
                 raise ValueError("Keep the completed audit manifest; choose a different --plan for a new preview")
+            else:
+                pass
+        else:
+            pass
         plan = build_plan(args.benchmark_dir)
-        _write_plan(args.plan, plan)
+        write_plan(args.plan, plan)
     print(json.dumps({"status": plan["status"], "planned_runs": plan["planned_runs"],
                       "renamed_runs": plan["renamed_runs"], "metadata_updates": plan["metadata_updates"],
                       "manifest": str(args.plan)}, indent=2))
@@ -306,3 +398,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+else:
+    pass

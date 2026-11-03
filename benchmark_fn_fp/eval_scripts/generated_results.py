@@ -15,13 +15,17 @@ def replace_results(root: Path, name: str, content: str) -> None:
     begin, end = f"<!-- BEGIN GENERATED {name} -->", f"<!-- END GENERATED {name} -->"
     if text.count(begin) != 1 or text.count(end) != 1:
         raise ValueError(f"Expected exactly one {name} marker pair in {path}")
+    else:
+        pass
     first, last = text.index(begin) + len(begin), text.index(end)
     if first > last:
         raise ValueError(f"Reversed {name} markers in {path}")
+    else:
+        pass
     path.write_bytes((text[:first] + "\n\n" + content.strip() + "\n\n" + text[last:]).encode("utf-8"))
 
 
-def _cell(value):
+def cell(value):
     return str(value if value is not None else "unknown").replace("|", "\\|").replace("\n", " ")
 
 
@@ -33,6 +37,8 @@ def compact_results(rows: list[dict]) -> str:
         for field in ("reasoning_effort", "max_tokens", "max_rounds", "total_output_token_budget"):
             if protocol.get(field) is None and row.get(field) is not None:
                 protocol[field] = row[field]
+            else:
+                pass
         key = (row.get("original_trial") or row.get("trial"), row.get("provider"),
                row.get("model"), json.dumps(protocol, sort_keys=True), row.get("arm"))
         grouped[key].append(row)
@@ -43,15 +49,15 @@ def compact_results(rows: list[dict]) -> str:
     for key, attempts in sorted(grouped.items(), key=lambda item: tuple(map(str, item[0]))):
         batch, provider, model, serialized, arm = key
         config = json.loads(serialized)
-        budget = (f"每次 {_cell(config.get('max_tokens'))} / 总 {_cell(config.get('total_output_token_budget'))} / "
-                  f"推理 {_cell(config.get('reasoning_effort'))} / 轮次 {_cell(config.get('max_rounds'))}")
+        budget = (f"每次 {cell(config.get('max_tokens'))} / 总 {cell(config.get('total_output_token_budget'))} / "
+                  f"推理 {cell(config.get('reasoning_effort'))} / 轮次 {cell(config.get('max_rounds'))}")
         outcomes = Counter(row.get("outcome") for row in attempts)
         named = ("correct", "wrong_verdict", "abstention", "token_limit")
         other = len(attempts) - sum(outcomes[name] for name in named)
         cost = sum(row.get("usd") or 0 for row in attempts)
         partial = any(row.get("usd") is None or row.get("usd_is_partial") for row in attempts)
         label = (model or "unknown").rsplit("/", 1)[-1]
-        lines.append(f"| {_cell(batch)} | {_cell(label)} / {_cell(provider)} | {budget} | {_cell(arm)} | "
+        lines.append(f"| {cell(batch)} | {cell(label)} / {cell(provider)} | {budget} | {cell(arm)} | "
                      f"{len(attempts)} | {outcomes['correct']} | {outcomes['wrong_verdict']} | "
                      f"{outcomes['abstention']} | {outcomes['token_limit']} | {other} | ${cost:.6f}{'（不完整）' if partial else ''} |")
     unknown = sum(row.get("usd") is None for row in rows)

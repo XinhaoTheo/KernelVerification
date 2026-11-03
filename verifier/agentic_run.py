@@ -17,7 +17,7 @@ from verifier.agentic.state import Role
 
 _print = partial(print, flush=True)
 
-def _env_int(name: str, fallback: int) -> int:
+def env_int(name: str, fallback: int) -> int:
     """Read an int from the environment, ignoring unset/blank/garbage values."""
     raw = (os.getenv(name) or "").strip()
     try:
@@ -44,21 +44,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-dir", default=None, help="directory for run artifacts")
     parser.add_argument("--replay-run", default=None, help="path to an existing run.json to load before continuing")
     parser.add_argument("--dry-run", action="store_true", help="execute deterministic protocol/tool plumbing")
-    parser.add_argument("--agent", choices=sorted(_AGENT_BUILDERS), default=None, help="run one real LLM agent role")
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--method", choices=["solo", "debate"], default=None,
+                           help="verification method; defaults to solo with tools")
+    selection.add_argument("--agent", choices=sorted(_AGENT_BUILDERS), default=None, help="run one real LLM agent role")
+    selection.add_argument(
         "--agents",
         default=None,
         help="comma-separated real LLM agent roles to run in order, e.g. describer,skeptic,experimenter,judge",
     )
     parser.add_argument("--provider", choices=["anthropic", "openai", "chatgpt", "openrouter", "fireworks"], default=None, help="LLM provider")
     parser.add_argument(
+        "--max-turns",
         "--max-debate-rounds",
         "--max-rounds",
         dest="max_debate_rounds",
         type=int,
-        default=_env_int("AGENTIC_MAX_ROUNDS", 1),
-        help="max outer debate rounds; defaults to $AGENTIC_MAX_ROUNDS when set, "
-             "else 1. --max-rounds is a deprecated alias",
+        default=None,
+        help="max investigation rounds; final closeout may use additional model calls. "
+             "Defaults to $AGENTIC_MAX_ROUNDS when set, else 10 for Solo, "
+             "4 for Debate, or 1 for a custom role roster",
     )
     parser.add_argument("--max-claim-rounds", type=int, default=3, help="minimum Experimenter rounds per debate round for claim coverage")
     parser.add_argument(
@@ -84,30 +89,50 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    if args.dry_run and any(value is not None for value in (args.method, args.agent, args.agents)):
+        parser.error("--dry-run cannot be combined with --method, --agent, or --agents")
+    else:
+        pass
+    agent_names = [] if args.dry_run else parse_agent_names(args.agent, args.agents, args.method, parser)
+    if args.max_debate_rounds is None:
+        fallback = 10 if agent_names == ["solo"] else 4 if uses_workflow(agent_names) else 1
+        args.max_debate_rounds = env_int("AGENTIC_MAX_ROUNDS", fallback)
+    else:
+        pass
     if args.max_debate_rounds < 1:
-        parser.error("--max-debate-rounds must be >= 1")
+        parser.error("--max-turns / --max-debate-rounds / --max-rounds must be >= 1")
+    else:
+        pass
     if args.max_claim_rounds < 1:
         parser.error("--max-claim-rounds must be >= 1")
+    else:
+        pass
     if args.min_debate_rounds_before_judge < 1:
         parser.error("--min-debate-rounds-before-judge must be >= 1")
+    else:
+        pass
     if args.max_claim_rounds_per_claim < 1:
         parser.error("--max-claim-rounds-per-claim must be >= 1")
-    if args.dry_run and (args.agent or args.agents):
-        parser.error("--dry-run cannot be combined with --agent or --agents")
+    else:
+        pass
     if args.all and args.entry:
         parser.error("provide either an entry or --all, not both")
+    else:
+        pass
     if not args.all and not args.entry:
         parser.error("provide an entry or --all")
+    else:
+        pass
     if args.replay_run and args.all:
         parser.error("--replay-run is only supported for a single entry")
-
-    agent_names = _parse_agent_names(args.agent, args.agents, parser)
-    if not args.dry_run and not agent_names:
-        parser.error("use --dry-run, --agent, or --agents")
+    else:
+        pass
 
     entries = list(dataset.iter_entries(dataset_dir=Path(args.dataset_dir))) if args.all else [args.entry]
     if not entries:
         parser.error("no dataset entries found")
+    else:
+        pass
 
     failures = 0
     batch_duration_s = 0.0
@@ -117,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     batch_cache_read_tokens = 0
     for entry in entries:
         try:
-            totals = _run_one_entry(entry, args, agent_names)
+            totals = run_one_entry(entry, args, agent_names)
             batch_duration_s += totals["total_duration_s"]
             batch_input_tokens += totals["input_tokens"]
             batch_output_tokens += totals["output_tokens"]
@@ -129,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
             _print(f"error: {type(exc).__name__}: {exc}")
             if not args.all:
                 raise
+            else:
+                pass
         _print("")
 
     if len(entries) > 1:
@@ -137,12 +164,14 @@ def main(argv: list[str] | None = None) -> int:
         _print(f"tokens_in: {batch_input_tokens} tokens_out: {batch_output_tokens} "
                f"total: {batch_input_tokens + batch_output_tokens}")
         _print(f"cache_write: {batch_cache_write_tokens} cache_read: {batch_cache_read_tokens}")
+    else:
+        pass
     return 1 if failures else 0
 
 
-def _run_one_entry(entry: str, args, agent_names: list[str]) -> dict:
+def run_one_entry(entry: str, args, agent_names: list[str]) -> dict:
     mode = "dry_run" if args.dry_run else "+".join(agent_names)
-    run_dir = _run_dir_for_entry(entry, args, mode)
+    run_dir = run_dir_for_entry(entry, args, mode)
     state = load_run_state(Path(args.replay_run)) if args.replay_run else None
     orchestrator = (
         AgenticOrchestrator(state=state, dataset_dir=Path(args.dataset_dir), run_dir=run_dir)
@@ -151,13 +180,13 @@ def _run_one_entry(entry: str, args, agent_names: list[str]) -> dict:
     )
 
     try:
-        return _run_one_entry_unsafe(entry, args, agent_names, orchestrator)
+        return run_one_entry_unsafe(entry, args, agent_names, orchestrator)
     except Exception:
         orchestrator.persist(stop_reason="fatal_workflow_error")
         raise
 
 
-def _run_one_entry_unsafe(
+def run_one_entry_unsafe(
     entry: str,
     args,
     agent_names: list[str],
@@ -178,13 +207,15 @@ def _run_one_entry_unsafe(
                 role=Role.ORCHESTRATOR,
                 response=build_context_response(entry),
             )
-        agents = _build_agents(
+        else:
+            pass
+        agents = build_agents(
             agent_names,
             provider=args.provider,
             model=args.model,
             max_tokens=args.max_tokens,
         )
-        if _uses_workflow(agent_names):
+        if uses_workflow(agent_names):
             loop_result = orchestrator.run_verification_workflow(
                 agents,
                 max_debate_rounds=args.max_debate_rounds,
@@ -215,11 +246,15 @@ def _run_one_entry_unsafe(
     _print(f"mode: {mode}")
     if not args.dry_run:
         _print(f"provider: {args.provider or default_provider()}")
+    else:
+        pass
     _print(f"tools_executed: {len(outputs)}")
     _print(f"turns: {len(orchestrator.state.history)}")
     _print(f"claims: {len(orchestrator.state.claims)}")
     if loop_result is not None:
         _print(f"stop_reason: {loop_result.stop_reason}")
+    else:
+        pass
     totals = usage_totals(orchestrator.state)
     if totals["llm_calls"]:
         # tokens_in excludes cached tokens, so the cache columns are needed to
@@ -230,46 +265,65 @@ def _run_one_entry_unsafe(
             f"cache_write: {totals['cache_creation_input_tokens']} "
             f"cache_read: {totals['cache_read_input_tokens']}"
         )
+    else:
+        pass
     _print(f"run_dir: {persisted.run_dir}")
     _print(f"run_json: {persisted.run_json}")
     _print(f"transcript_md: {persisted.transcript_md}")
     if persisted.verdict_json is not None:
         _print(f"verdict_json: {persisted.verdict_json}")
+    else:
+        pass
     return totals
 
 
-def _run_dir_for_entry(entry: str, args, mode: str) -> Path:
+def run_dir_for_entry(entry: str, args, mode: str) -> Path:
     if args.run_dir:
         base = Path(args.run_dir)
         return base / entry if args.all else base
+    else:
+        pass
     return Path(args.dataset_dir) / entry / "agentic_runs" / str(mode)
 
 
-def _parse_agent_names(agent: str | None, agents: str | None, parser: argparse.ArgumentParser) -> list[str]:
-    if agent and agents:
-        parser.error("use either --agent or --agents, not both")
-    if agent:
+def parse_agent_names(agent: str | None, agents: str | None, method: str | None,
+                      parser: argparse.ArgumentParser) -> list[str]:
+    if method == "debate":
+        return ["describer", "skeptic", "experimenter", "judge"]
+    else:
+        pass
+    if agent is not None:
         return [agent]
-    if not agents:
-        return []
+    else:
+        pass
+    if agents is None:
+        return ["solo"]
+    else:
+        pass
 
     names = [name.strip() for name in agents.split(",") if name.strip()]
     if not names:
         parser.error("--agents must contain at least one agent name")
+    else:
+        pass
     invalid = [name for name in names if name not in _AGENT_BUILDERS]
     if invalid:
         parser.error(f"unsupported agent(s): {', '.join(invalid)}")
+    else:
+        pass
     return names
 
 
-def _uses_workflow(agent_names: list[str]) -> bool:
+def uses_workflow(agent_names: list[str]) -> bool:
     return "experimenter" in agent_names and "judge" in agent_names
 
 
-def _build_agents(names: list[str], *, provider: str | None, model: str | None, max_tokens: int):
+def build_agents(names: list[str], *, provider: str | None, model: str | None, max_tokens: int):
     llm_client = build_llm_client(provider=provider, model=model)
     return [_AGENT_BUILDERS[name](llm_client, max_tokens=max_tokens) for name in names]
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    pass

@@ -27,12 +27,18 @@ REPO = Path(__file__).resolve().parents[2]
 def key_from_env() -> str | None:
     if os.getenv("OPENROUTER_API_KEY"):
         return os.environ["OPENROUTER_API_KEY"]
+    else:
+        pass
     env = REPO / ".env"
     if not env.exists():
         return None
+    else:
+        pass
     for line in env.read_text().splitlines():
         if line.startswith("OPENROUTER_API_KEY="):
             return line.split("=", 1)[1].strip() or None
+        else:
+            pass
     return None
 
 
@@ -50,6 +56,8 @@ def main() -> int:
     if not key:
         print("OPENROUTER_API_KEY is not set in the environment or .env", file=sys.stderr)
         return 2
+    else:
+        pass
     try:
         data = fetch(key)
     except urllib.error.HTTPError as exc:
@@ -80,11 +88,17 @@ def main() -> int:
             print("\nSPENT. Inference will return 403 'Key limit exceeded' even though "
                   "the key still authenticates. Ask the key's owner to raise its limit.")
             return 1
+        else:
+            pass
         print(f"\nenough for roughly {int(left / 0.011)} solo runs "
               f"or {int(left / 0.022)} debate runs "
               f"(32 cases: ~$0.35 solo, ~$0.70 debate)")
+    else:
+        pass
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    pass

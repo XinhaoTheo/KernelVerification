@@ -21,34 +21,28 @@ try:
 except ImportError:
     from datasets import case_names
 
-# What a verifier is allowed to see: answer-free problem.txt + kernel.py only,
-# under opaque `case_NN` directory names. The descriptive names live only in the
-# answer key: `fn7_liger_rmsnorm_eps_placement` states both the group (fn = a
-# real defect) and the defect, and the debate orchestrator puts the directory
-# name into every agent prompt as `state.entry`.
+# Opaque IDs prevent the prompt from revealing the expected label or defect.
 CASES_DIR = Path(__file__).resolve().parent.parent / "triton_eval_cases"
-# The answer key, read only by the scorer, never fed to any verifier.
+# Labels stay outside the public case tree to prevent answer leakage.
 ANSWER_KEY_DIR = Path(__file__).resolve().parent.parent / "triton"
-# case_NN -> answer-key directory. Lives outside triton_eval_cases on purpose.
 CASE_MAP_PATH = Path(__file__).resolve().parent.parent / "case_map.json"
 
 TRUST = "trust"
 REJECT = "reject"
 INCONCLUSIVE = "needs_more_evidence"
-# A verifier that produced no answer at all. Distinct from INCONCLUSIVE,
-# which is a judgement the system actually made.
+# A missing answer must not be scored as an explicit inconclusive judgement.
 NO_VERDICT = "no_verdict"
 
 
 @dataclass(frozen=True)
 class Case:
-    name: str           # the opaque id the verifier sees, e.g. "case_07"
-    real_name: str      # the answer-key directory; never shown to a verifier
-    group: str          # "FN" or "FP"
-    seed_class: str     # "FN1".."FP6"
+    name: str
+    real_name: str
+    group: str
+    seed_class: str
     kernel_family: str
     reference: str
-    ground_truth: str   # TRUST or REJECT
+    ground_truth: str
     problem_txt: str
     kernel_py: str
     path: Path
@@ -63,14 +57,16 @@ def load_cases(cases_dir: Path | None = None) -> list[Case]:
     # select their logical dataset from the registry rather than its location.
     for name in case_names(CASE_MAP_PATH.parent.parent, "benchmark_fn_fp"):
         d = root / name
-        if not d.is_dir() or not (d / "meta.json").exists():
+        if not (d / "meta.json").exists():
             continue
+        else:
+            pass
         real_name = case_map.get(d.name)
         if real_name is None:
             raise KeyError(f"{d.name} is not in {CASE_MAP_PATH}; rerun build_eval_cases.py")
+        else:
+            pass
         key_path = ANSWER_KEY_DIR / real_name / "meta.json"
-        if not key_path.exists():
-            raise FileNotFoundError(f"no answer key for {d.name} at {key_path}")
         meta = json.loads(key_path.read_text())
         verdict_text = str(meta["expected"]["correct_verdict"]).upper()
         if verdict_text.startswith("BUGGY"):
@@ -100,8 +96,8 @@ def score(results: dict[str, str], cases: list[Case]) -> dict:
     """results: case name -> verdict. Returns accuracy plus FN/FP error counts."""
     by_name = {c.name: c for c in cases}
     correct = wrong = inconclusive = no_answer = 0
-    missed_bugs: list[str] = []      # ground truth REJECT, baseline said trust
-    false_alarms: list[str] = []     # ground truth TRUST, baseline said reject
+    missed_bugs: list[str] = []
+    false_alarms: list[str] = []
     for name, verdict in results.items():
         gt = by_name[name].ground_truth
         if verdict == NO_VERDICT:
@@ -148,5 +144,9 @@ def print_report(title: str, results: dict[str, str], cases: list[Case]) -> None
           f"{s['inconclusive']} inconclusive, {s['no_answer']} produced no verdict")
     if s["missed_bugs"]:
         print(f"     missed bugs (said trust, really buggy): {len(s['missed_bugs'])} {s['missed_bugs']}")
+    else:
+        pass
     if s["false_alarms"]:
         print(f"     false alarms (said reject, really fine): {len(s['false_alarms'])} {s['false_alarms']}")
+    else:
+        pass

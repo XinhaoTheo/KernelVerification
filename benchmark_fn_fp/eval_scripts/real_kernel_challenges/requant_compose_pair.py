@@ -29,6 +29,8 @@ def scalar_reference(a, m, r, z):
     quotient, remainder = divmod(int(a) * int(m), denominator)
     if 2 * remainder >= denominator:
         quotient += 1
+    else:
+        pass
     return min(127, max(-128, quotient + int(z)))
 
 
@@ -94,6 +96,8 @@ def arrays(plan):
     elif style == "input_alias":
         a[0] = m
         z[:] = r
+    else:
+        pass
     return a, m, r, z
 
 
@@ -139,6 +143,8 @@ def public_cpu(case_root, name):
                 "_rescale_scalar", "validate_inputs", "reference", "make_inputs"}:
             node.decorator_list = []
             selected.append(node)
+        else:
+            pass
     namespace = {"torch": torch, "tl": _CPU(), "libdevice": _Libdevice()}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), namespace)
     return namespace
@@ -157,6 +163,8 @@ def compare(observed, values):
                    "multiplier": int(m[col]), "right_shift": int(r[col]),
                    "zero_point": int(z[col]), "actual": int(observed[row, col]),
                    "reference": int(target[row, col]), "allowed_error": 0}
+    else:
+        pass
     return {"numeric_passed": not bool(failed.any()), "elements": int(target.size),
             "definite_failures": int(failed.sum()), "max_abs_error": int(delta.max()),
             "max_abs_error_upper_bound": int(delta.max()), "witness": witness,
@@ -217,7 +225,7 @@ def cpu_audit(case_root):
             "public_reference_checks": checks, "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     module_name = "requant_compose_qualification_" + name
     spec = importlib.util.spec_from_file_location(module_name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -231,7 +239,7 @@ def validate(case_root):
     assert cpu["passed"], "CPU qualification failed"
     cases = {}
     for name, expected in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values = arrays(plan)
@@ -246,6 +254,8 @@ def validate(case_root):
             if plan["style"] == "input_alias":
                 inputs[1] = inputs[0][0]
                 inputs[3] = inputs[2]
+            else:
+                pass
             snapshots = [v.clone() for v in backings]
             module.validate_inputs(*inputs)
             actual = module.run(*inputs)

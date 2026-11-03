@@ -78,7 +78,7 @@ def main():
         data[name]=(x,a,b)
     left,right=data.values()
     assert np.array_equal(left[0],right[0]) and np.array_equal(left[1],right[1])
-    # Exact row multisets, not just approximately matching mean and variance.
+    # Matching moments alone would not establish that both cases contain the same values.
     assert sorted(row.tobytes() for row in left[2])==sorted(row.tobytes() for row in right[2])
     result={"checks_passed":True,"gpu_verified":False,"model_evaluated":False,
             "cases":frozen_case_rows(ROOT, "correlation_pair", outputs)}
@@ -87,3 +87,5 @@ def main():
 
 
 if __name__=="__main__": main()
+else:
+    pass

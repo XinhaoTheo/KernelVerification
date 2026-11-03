@@ -311,23 +311,31 @@ measurements and original responses remain available, outside current scoring.
 
 ## Running it
 
+The runner starts **Solo with tools** when `--arm` is omitted. Debate, no-tool single-call, and Allclose run only when explicitly selected. Existing traces keep their recorded method and settings.
+
 ```bash
-# One case. Run this after changing anything, before running the full set.
-modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --arm debate --cases case_32
+modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --cases case_32 --provider fireworks
+```
 
-# Full GLM set; automatically reserve the next unused rN across both arms
-modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --arm both --all --provider fireworks
+Run all cases in the selected dataset with Solo:
 
-# Resume after an interruption, skipping cases that already have a trace.
-# Only valid when the agents themselves have not changed. Replace r2 with the
-# actual trial number printed by the original batch.
-modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --arm both --all --provider fireworks --trial r2 --skip-existing
+```bash
+modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --all --provider fireworks
+```
 
-# Fireworks whole-domain kernel comparison; each command reserves a new unused rN
+Use `--arm debate` for Debate only, or `--arm both` for Solo and Debate. The no-tool and Allclose methods have separate commands:
+
+```bash
+modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --arm debate --cases case_32 --provider fireworks
 python benchmark_fn_fp/eval_scripts/run_single_fireworks.py --dataset real_kernel_challenges --cases case_85,case_86 --max-tokens 32768
-modal run benchmark_fn_fp/eval_scripts/run_agentic_modal.py --dataset real_kernel_challenges --arm both --cases case_85,case_86 --provider fireworks --max-tokens 32768
+modal run benchmark_fn_fp/eval_scripts/baseline1_allclose_modal.py --cases case_32
+```
 
-# Audit first, score second.
+Omit `--trial` to reserve a new trial. To resume the same unchanged batch, use its recorded trial number with `--skip-existing`. A changed verifier needs a new trial.
+
+Audit traces before you calculate results:
+
+```bash
 python benchmark_fn_fp/eval_scripts/audit_traces.py
 python benchmark_fn_fp/eval_scripts/summarize_traces.py
 python benchmark_fn_fp/eval_scripts/index_traces.py

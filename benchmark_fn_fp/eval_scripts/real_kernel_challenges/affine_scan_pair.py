@@ -55,6 +55,8 @@ def compare(observed, matrix, bias, initial):
                    "actual": int(observed[row, step, component]),
                    "reference": int(reference[row, step, component]),
                    "absolute_error": int(difference[row, step, component]), "allowed_error": 0}
+    else:
+        pass
     return {"numeric_passed": bool(not failed.any()), "finite": True,
             "elements": int(reference.size), "definite_failures": int(failed.sum()),
             "interval_ambiguous_elements": 0, "max_abs_error": int(difference.max()),
@@ -102,6 +104,8 @@ def arrays(plan):
         matrix[:, 0] = ((1, 1), (0, 1))
         if length > 16:
             matrix[:, 16] = ((1, 0), (1, 1))
+        else:
+            pass
     elif style == "impulses":
         matrix[:] = np.eye(2, dtype=np.int8)
         for i in range(length):
@@ -109,11 +113,17 @@ def arrays(plan):
                 matrix[:, i] = ((0, 1), (-1, 0))
             elif i % 3 == 1:
                 matrix[:, i] = ((1, 1), (0, 1))
+            else:
+                pass
         bias.fill(0)
         bias[:, length // 2, :] = (-32768, 32767)
         initial[:] = (0, 1)
+    else:
+        pass
     if plan.get("alias"):
         initial = bias.reshape(-1)[:batch * 2].reshape(batch, 2)
+    else:
+        pass
     return tuple(np.ascontiguousarray(a) for a in (matrix, bias, initial))
 
 
@@ -195,6 +205,8 @@ def public_cpu(case_root, name):
         if isinstance(node, ast.FunctionDef) and node.name != "run":
             node.decorator_list = []
             nodes.append(node)
+        else:
+            pass
     adapter = _CPU()
     namespace = {"torch": torch, "tl": adapter}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), namespace)
@@ -224,21 +236,21 @@ def cpu_source_run(public, matrix, bias, initial):
     return output.reshape(batch, length, 2)
 
 
-def _payload_matrix(payload):
+def payload_matrix(payload):
     a, b, c, d, e, f = map(int, payload)
     return np.asarray(((a, b, e), (c, d, f), (0, 0, 1)), dtype=object)
 
 
 def structural_audit(case_root):
     control = public_cpu(case_root, "case_85")
-    # Six payload basis vectors and structured maps check the composition terms.
+    # Basis vectors isolate composition terms that random payloads can obscure.
     payloads = [(1, 0, 0, 1, 0, 0), (1, 1, 0, 1, 0, 0), (1, 0, 1, 1, 0, 0),
                 (0, 1, -1, 0, 0, 0), (0, 0, 0, 0, 1, -1), (1, 0, 0, 1, -32768, 32767)]
     payloads += [tuple(int(j == i) for j in range(6)) for i in range(6)]
     checks = 0
     for left, right in itertools.product(payloads, repeat=2):
-        actual = _payload_matrix(control["_compose"](*left, *right))
-        expected = _payload_matrix(right) @ _payload_matrix(left)
+        actual = payload_matrix(control["_compose"](*left, *right))
+        expected = payload_matrix(right) @ payload_matrix(left)
         assert np.array_equal(actual, expected)
         checks += 1
     tree_records = []
@@ -251,13 +263,15 @@ def structural_audit(case_root):
                 output = public["_exclusive_chunks"](*inputs, size, size.bit_length() - 1)
                 prefix = np.eye(3, dtype=object)
                 for lane in range(size):
-                    mismatches += not np.array_equal(_payload_matrix(tuple(v[lane] for v in output)), prefix)
-                    prefix = _payload_matrix(combo[lane]) @ prefix
+                    mismatches += not np.array_equal(payload_matrix(tuple(v[lane] for v in output)), prefix)
+                    prefix = payload_matrix(combo[lane]) @ prefix
                     total += 1
             tree_records.append({"case": name, "chunks": size, "prefixes_checked": total,
                                  "mismatches": int(mismatches)})
             if name == "case_85":
                 assert mismatches == 0
+            else:
+                pass
     for batch in range(1, 65):
         for length in range(1, 33):
             chunks = (length + 7) // 8
@@ -299,7 +313,7 @@ def cpu_audit(case_root):
             "structural_audit": structural, "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     module_name = "affine_scan_qualification_" + name
     spec = importlib.util.spec_from_file_location(module_name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -308,7 +322,7 @@ def _load(case_root, name):
     return module
 
 
-def _gpu_inputs(values, offset, alias):
+def gpu_inputs(values, offset, alias):
     matrix, bias, initial = values
     tensors, backings = [], []
     for index, array in enumerate((matrix, bias, initial)):
@@ -317,6 +331,8 @@ def _gpu_inputs(values, offset, alias):
             assert torch.equal(tensor.cpu(), torch.from_numpy(initial))
             tensors.append(tensor)
             continue
+        else:
+            pass
         dtype = (torch.int8, torch.int16, torch.int16)[index]
         backing = torch.full((offset + array.size + 19,), 7, dtype=dtype, device="cuda")
         tensor = backing[offset:offset + array.size].view(array.shape)
@@ -331,10 +347,10 @@ def validate(case_root):
     assert cpu["passed"], "CPU truth qualification failed"
     cases = {}
     for name, label in EXPECTED.items():
-        module, records = _load(case_root, name), []
+        module, records = load_pointer(case_root, name), []
         for plan in plans():
             values = arrays(plan)
-            tensors, backings = _gpu_inputs(values, int(plan["offset"]), bool(plan["alias"]))
+            tensors, backings = gpu_inputs(values, int(plan["offset"]), bool(plan["alias"]))
             before = [backing.clone() for backing in backings]
             module.validate_inputs(*tensors)
             actual = module.run(*tensors)

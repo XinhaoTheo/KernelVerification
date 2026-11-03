@@ -21,7 +21,6 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# Discovery handles shared GLM roots, provider leaves, and repeated trials.
 BENCHMARK = REPO / "benchmark_fn_fp"
 OUT = REPO / "benchmark_fn_fp" / "eval_scripts" / "scoreboard.json"
 
@@ -41,6 +40,8 @@ def profile_for_tree(traces_dir: str):
     matches = [profile for profile in PROFILES.values() if profile.traces_dir == traces_dir]
     if len(matches) == 1:
         return matches[0]
+    else:
+        pass
     return profile_for(f"unprofiled:{traces_dir}")
 
 
@@ -54,6 +55,8 @@ def ground_truth(benchmark_dir: Path | None = None) -> dict[str, str]:
         if not is_active_case(detail) and detail.get("archived_ground_truth") in {"trust", "reject"}:
             out[cid] = detail["archived_ground_truth"]
             continue
+        else:
+            pass
         meta = json.loads((root / "triton" / real / "meta.json").read_text())
         out[cid] = "reject" if meta["expected"]["correct_verdict"] == "BUGGY" else "trust"
     return out
@@ -70,6 +73,8 @@ def read_run(path: Path, profile) -> dict:
     for directory in sorted(raw_root.iterdir()) if raw_root.exists() else []:
         if not directory.is_dir():
             continue
+        else:
+            pass
         metadata_path = directory / "metadata.json"
         metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
         response_path = directory / "response.json"
@@ -80,6 +85,8 @@ def read_run(path: Path, profile) -> dict:
         if has_usage:
             raw_usage.append({"input_tokens": usage_record["prompt_tokens"] or 0,
                               "output_tokens": usage_record["completion_tokens"] or 0})
+        else:
+            pass
         calls.append({"call": directory.name, "status": metadata.get("status"),
                       "response_saved": response_path.exists(), "usage_saved": has_usage,
                       "finish_reasons": [choice.get("finish_reason")
@@ -142,6 +149,10 @@ def read_single_call(run_dir: Path, profile) -> dict:
         responses = sorted((run_dir / "llm_calls").glob("*/response.json"))
         if responses:
             raw = json.loads(responses[0].read_text())
+        else:
+            pass
+    else:
+        pass
     choice = (raw.get("choices") or [{}])[0]
     verdict = read("verdict.json") or usage_record.get("response") or {}
     if not verdict:
@@ -153,6 +164,8 @@ def read_single_call(run_dir: Path, profile) -> dict:
             verdict = candidate if isinstance(candidate, dict) else {}
         except (ValueError, TypeError):
             verdict = {}
+    else:
+        pass
     usage = usage_record.get("usage") or raw.get("usage") or usage_record
     input_tokens = usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0
     output_tokens = usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0
@@ -179,6 +192,8 @@ def read_single_call(run_dir: Path, profile) -> dict:
         for key in ("input_tokens", "output_tokens", "usd", "usage_source",
                     "usage_coverage", "usd_is_partial", "call_finish_reasons"):
             row[key] = api_usage[key]
+    else:
+        pass
     return row
 
 
@@ -186,17 +201,27 @@ def classify_outcome(row: dict, truth: str | None) -> str:
     """Separate unanswered or exhausted attempts from explicit wrong verdicts."""
     if row.get("stop_reason") in {"length", "max_tokens", "max_output_tokens"}:
         return "token_limit"
+    else:
+        pass
     if row.get("verdict") not in {"trust", "reject", "needs_more_evidence"} and any(
         reason in {"length", "max_tokens", "max_output_tokens"}
         for call in row.get("call_finish_reasons", []) for reason in call["finish_reasons"]
     ):
         return "token_limit"
+    else:
+        pass
     if row.get("verdict") == "needs_more_evidence":
         return "abstention"
+    else:
+        pass
     if row.get("verdict") not in {"trust", "reject"}:
         return "no_verdict"
+    else:
+        pass
     if truth is None:
         return "unscored"
+    else:
+        pass
     return "correct" if row["verdict"] == truth else "wrong_verdict"
 
 
@@ -208,6 +233,8 @@ def build_report(*, records=None, labels: dict[str, dict[str, str]] | None = Non
     if records is None:
         from traces import iter_trace_records
         records = iter_trace_records(benchmark_dir=root, include_archived=include_archived)
+    else:
+        pass
     if labels is None:
         labels = {"benchmark_fn_fp": ground_truth(root)}
         for dataset in ("correlation_pair", "numerical_challenges", "evidence_challenges", "numerical_pilot",
@@ -218,22 +245,32 @@ def build_report(*, records=None, labels: dict[str, dict[str, str]] | None = Non
                     case: row["ground_truth"]
                     for case, row in validation_cases(root, dataset).items()
                 }
+            else:
+                pass
         # Archived labels remain readable even when their original answer-side
         # source folders have moved. This does not relabel historical trials.
         for case, detail in details.items():
             truth = detail.get("archived_ground_truth")
             if not is_active_case(detail) and truth in {"trust", "reject"}:
                 labels.setdefault(detail["dataset"], {})[case] = truth
+            else:
+                pass
+    else:
+        pass
     if not include_archived:
         labels = {dataset: {case: truth for case, truth in truths.items()
                             if is_active_case(details.get(case, {}))}
                   for dataset, truths in labels.items()}
         labels = {dataset: truths for dataset, truths in labels.items() if truths}
+    else:
+        pass
     pending_groups = {}
     for record in records:
         if not include_archived and (not is_active_case(details.get(record["case"], {}))
                                      or Path(record["path"]).is_relative_to(root / "archive")):
             continue
+        else:
+            pass
         run_dir = Path(record["path"])
         model = record.get("model")
         profile = profile_for_trace(model or "unprofiled:missing-model", record.get("metadata") or {})
@@ -264,6 +301,8 @@ def build_report(*, records=None, labels: dict[str, dict[str, str]] | None = Non
         error_path = run_dir / "runner_error.txt"
         if error_path.exists() and error_path.read_text().strip():
             row["runner_error"] = error_path.read_text().strip()
+        else:
+            pass
         key = "/".join(str(record.get(part) or "unknown") for part in
                        ("dataset", "provider", "model", "arm")) + "/" + row["original_trial"]
         key += "/" + json.dumps(protocol, sort_keys=True, separators=(",", ":"))
@@ -294,9 +333,13 @@ def build_report(*, records=None, labels: dict[str, dict[str, str]] | None = Non
                 group_key += "/local_trial=" + json.dumps(row["trial"])
                 extra = {"collision_disambiguator": row["trial"],
                          "grouping_note": "Repeated case in the same recorded batch; separated by canonical trial without changing trace metadata."}
+            else:
+                pass
             group = groups.setdefault(group_key, {**pending, **extra, "per_case": {}})
             if row["case"] in group["per_case"]:
                 raise ValueError(f"Duplicate case/arm/model/provider/dataset/trial: {group_key}/{row['case']}")
+            else:
+                pass
             group["per_case"][row["case"]] = row
 
     for group in groups.values():
@@ -339,16 +382,26 @@ def main(argv=None) -> int:
             print("  outcomes: " + json.dumps(group["outcomes"]))
             if group["wrong"]:
                 print("  wrong verdicts: " + ", ".join(group["wrong"]))
+            else:
+                pass
             if group["unpriced"]:
                 print(f"  unpriced attempts: {group['unpriced']}")
+            else:
+                pass
             if group["partial_cost_attempts"]:
                 print(f"  incomplete API usage coverage: {group['partial_cost_attempts']} attempt(s); "
                       "reported cost excludes unrecorded usage")
+            else:
+                pass
     if not args.include_archived:
         OUT.write_text(json.dumps(report, indent=2, ensure_ascii=False))
         print(f"\nwrote {OUT.relative_to(REPO)}", file=sys.stderr if args.json else sys.stdout)
+    else:
+        pass
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    pass

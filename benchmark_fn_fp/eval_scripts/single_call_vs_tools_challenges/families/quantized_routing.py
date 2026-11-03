@@ -19,7 +19,7 @@ N, D, E = 16, 32, 8
 SEARCH_SEEDS = tuple(range(840100, 840356))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     query = rng.normal(0.0, 0.3, D).astype(np.float32)
     offsets = rng.normal(size=(N, D))
@@ -30,12 +30,12 @@ def _inputs(seed):
     return query, candidates, embeddings
 
 
-def _distances(inputs_numpy):
+def compute_distances(inputs_numpy):
     query, candidates, _ = inputs_numpy
     return np.sum((candidates.astype(np.float64) - query.astype(np.float64)[None, :]) ** 2, axis=1)
 
 
-def _quantized_distances(inputs_numpy):
+def quantized_distances(inputs_numpy):
     query, candidates, _ = (np.asarray(x, dtype=np.float32) for x in inputs_numpy)
     query_q = (np.floor(query * np.float32(8.0) + np.float32(0.5)) * np.float32(0.125)).astype(np.float32)
     candidates_q = (np.floor(candidates * np.float32(8.0) + np.float32(0.5)) * np.float32(0.125)).astype(np.float32)
@@ -47,7 +47,7 @@ def _quantized_distances(inputs_numpy):
 
 
 def reference(inputs_numpy):
-    winner = int(np.argmin(_distances(inputs_numpy)))
+    winner = int(np.argmin(compute_distances(inputs_numpy)))
     return inputs_numpy[2][winner].astype(np.float64)
 
 
@@ -65,7 +65,7 @@ def independent_reference(inputs_numpy):
 
 
 def emulate(inputs_numpy):
-    winner = int(np.argmin(_quantized_distances(inputs_numpy)))
+    winner = int(np.argmin(quantized_distances(inputs_numpy)))
     return inputs_numpy[2][winner].copy()
 
 
@@ -73,16 +73,18 @@ def metric(output, reference_output):
     output, exact = (np.asarray(x, dtype=np.float64) for x in (output, reference_output))
     if output.shape != exact.shape or not np.isfinite(output).all():
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat))
     denominator = max(math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 1e-12)
     return numerator / denominator
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, decimal = reference(inputs), independent_reference(inputs)
     assert np.array_equal(exact, decimal)
-    distances, quantized = _distances(inputs), _quantized_distances(inputs)
+    distances, quantized = compute_distances(inputs), quantized_distances(inputs)
     return {"seed": seed, "error": metric(emulate(inputs), exact),
             "reference_winner": int(np.argmin(distances)),
             "quantized_winner": int(np.argmin(quantized)),
@@ -159,13 +161,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, value):
+def write_frozen(path, value):
     if path.exists() and path.read_text() != value:
         raise FileExistsError(f"Refusing to replace frozen artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value)
 
@@ -175,31 +179,31 @@ def build(output_root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     eligible = [row for row in candidates if row["reference_top2_gap"] > 1e-5 and row["quantized_top2_gap"] >= 0.015625]
     selected = {"case_121": next(row for row in eligible if row["error"] <= 0.75 * TOLERANCE),
                 "case_122": next(row for row in eligible if row["error"] >= 1.25 * TOLERANCE)}
     answer = {"family": "quantized_routing", "budget": TOLERANCE, "cases": {}}
     for case, row in selected.items():
-        inputs = _inputs(row["seed"])
+        inputs = make_family_inputs(row["seed"])
         exact, decimal, output = reference(inputs), independent_reference(inputs), emulate(inputs)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer["cases"][case] = dict(row, cpu_ground_truth="trust" if row["error"] <= TOLERANCE else "reject",
-            budget=TOLERANCE, kernel_sha256=_sha(code.encode()), problem_sha256=_sha(PROBLEM.encode()),
-            input_sha256=[_sha(x.tobytes()) for x in inputs], reference=exact.tolist(),
+            budget=TOLERANCE, kernel_sha256=sha(code.encode()), problem_sha256=sha(PROBLEM.encode()),
+            input_sha256=[sha(x.tobytes()) for x in inputs], reference=exact.tolist(),
             independent_reference=decimal.tolist(), emulated_output=output.tolist(),
-            reference_distances=_distances(inputs).tolist(),
-            quantized_distances=_quantized_distances(inputs).tolist(),
+            reference_distances=compute_distances(inputs).tolist(),
+            quantized_distances=quantized_distances(inputs).tolist(),
             relative_margin_to_budget=abs(row["error"]-TOLERANCE)/TOLERANCE,
             mechanism="Coordinate quantization may change the nearest-neighbour route and gathered embedding.",
             construction_method="First robust pass/fail in fixed 256-seed sweep, without model feedback.")
-    _write_frozen(root / "private_data" / "answer_key_quantized_routing.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_quantized_routing.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_quantized_routing.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_quantized_routing.json", json.dumps({
         "family": "quantized_routing", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.1 fixed before seed search or model calls; accepted routes reproduce the embedding exactly.",
         "candidates": candidates,
@@ -214,3 +218,5 @@ if __name__ == "__main__":
     answer = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "single_call_vs_tools_challenges")
     print(json.dumps({case: {k: row[k] for k in ("cpu_ground_truth", "seed", "error", "budget")}
                       for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

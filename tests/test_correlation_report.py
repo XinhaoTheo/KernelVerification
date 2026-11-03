@@ -42,12 +42,16 @@ def single(root, case="case_93", trial="r1", batch="r1", cap=32768,
     code, problem = (public / "kernel.py").read_text(), (public / "problem.txt").read_text()
     if variant == "neutral_contract":
         problem = problem.replace(report.NEUTRAL_NOTE, "")
+    else:
+        pass
     usage = {"usage": {"input_tokens": 100, "output_tokens": 200}, "estimated_usd": saved,
              "stop_reason": stop, "max_tokens": cap, "prompt_variant": variant,
              "response": {"verdict": verdict, "confidence": 0.8},
              "kernel_sha256": label["kernel_sha256"], "problem_sha256": report.digest(problem)}
     if variant == "neutral_contract":
         usage["source_problem_sha256"] = label["problem_sha256"]
+    else:
+        pass
     write(path / "trace_meta.json", {"case": case, "arm": "single_call", "trial": trial,
         "original_trial": batch, "dataset": "correlation_pair", "provider": provider,
         "model": model, "max_tokens": cap, "status": "historical"})
@@ -57,6 +61,8 @@ def single(root, case="case_93", trial="r1", batch="r1", cap=32768,
     if provider == "fireworks":
         write(path / "request.json", {"model": model, "max_tokens": cap})
         write(path / "raw_response.json", {"usage": {"prompt_tokens": 100, "completion_tokens": 200}})
+    else:
+        pass
     return path
 
 

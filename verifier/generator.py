@@ -50,6 +50,8 @@ def generate_kernel(
     owns_agent = agent is None
     if owns_agent:
         agent = TritonKernelAgent()
+    else:
+        pass
 
     try:
         result = agent.generate_kernel(
@@ -60,9 +62,11 @@ def generate_kernel(
     finally:
         if owns_agent:
             agent.cleanup()
+        else:
+            pass
 
     session_dir = Path(result["session_dir"])
-    test_code_str = _read_first_test(session_dir)
+    test_code_str = read_first_test(session_dir)
     passed = bool(result.get("success", False))
 
     status = "passed" if passed else result.get("status", "unknown_failure")
@@ -83,7 +87,7 @@ def generate_kernel(
     }
 
 
-def _read_first_test(session_dir: Path) -> str:
+def read_first_test(session_dir: Path) -> str:
     """Return the first test_*.py file's contents, or '' if none exists."""
     for candidate in sorted(session_dir.glob("test_*.py")):
         return candidate.read_text()

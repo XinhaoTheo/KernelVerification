@@ -9,7 +9,7 @@ import openai
 import pytest
 
 from verifier.agentic.llm import build_llm_client
-from verifier.agentic.tools.execution import _strip_sensitive_env
+from verifier.agentic.tools.execution import strip_sensitive_env
 from verifier.agentic_run import main as agentic_main
 
 
@@ -49,6 +49,8 @@ def test_fireworks_request_and_response(fireworks_http, with_tools):
             "id": "call_1", "type": "function",
             "function": {"name": "record_claim", "arguments": '{"statement":"Check boundaries"}'},
         }])
+    else:
+        pass
 
     client = build_llm_client(provider="fireworks")
     result = json.loads(client.call(system="Return JSON.", user="Inspect the kernel.",
@@ -80,6 +82,8 @@ def test_fireworks_model_precedence(fireworks_http, monkeypatch, global_model, e
     monkeypatch.setenv("AGENTIC_FIREWORKS_MODEL", "provider-model")
     if global_model:
         monkeypatch.setenv("AGENTIC_MODEL", global_model)
+    else:
+        pass
     build_llm_client(provider="fireworks", model=explicit_model).call(system="JSON", user="Test")
     assert json.loads(fireworks_http[0][0].content)["model"] == expected
 
@@ -109,4 +113,4 @@ def test_fireworks_cli_reaches_chat_endpoint(tmp_path, fireworks_http, capsys):
 
 
 def test_fireworks_key_is_removed_from_probe_environment():
-    assert _strip_sensitive_env({"FIREWORKS_API_KEY": "test-key", "PATH": "/bin"}) == {"PATH": "/bin"}
+    assert strip_sensitive_env({"FIREWORKS_API_KEY": "test-key", "PATH": "/bin"}) == {"PATH": "/bin"}

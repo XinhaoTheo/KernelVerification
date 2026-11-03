@@ -33,6 +33,8 @@ def load_module(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(str(path))
+    else:
+        pass
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -45,10 +47,14 @@ def family_registry(root: Path) -> dict:
     for source in sorted((root / "families").glob("*.py")):
         if source.name.startswith("_"):
             continue
+        else:
+            pass
         family = load_module(source, f"numerical_oracle_{source.stem}")
         for name in family.CASES:
             if name in registry:
                 raise ValueError(f"Multiple families declare {name}")
+            else:
+                pass
             registry[name] = (source.stem, family)
     return registry
 
@@ -59,6 +65,8 @@ def cpu_answers(root: Path) -> dict:
         for name, row in json.loads(path.read_text())["cases"].items():
             if name in cases:
                 raise ValueError(f"Multiple CPU labels for {name}")
+            else:
+                pass
             cases[name] = row
     return canonical_case_rows(root, "numerical_challenges", cases)
 
@@ -70,8 +78,12 @@ def check_cpu_agreement(result: dict, cpu: dict) -> None:
         for key in ("input_sha256", "kernel_sha256", "problem_sha256"):
             if row[key] != expected[key]:
                 raise ValueError(f"CPU/GPU mismatch: {name}/{key}")
+            else:
+                pass
         if row["ground_truth"] != expected["cpu_ground_truth"]:
             raise ValueError(f"CPU/GPU label mismatch: {name}")
+        else:
+            pass
 
 
 @app.function(image=image, gpu="T4", timeout=1200)
@@ -97,13 +109,19 @@ def validate(names: list[str]) -> dict:
         before_hashes = input_hashes(inputs)
         if input_hashes(kernel.make_inputs()) != before_hashes:
             raise ValueError(f"make_inputs is not deterministic: {name}")
+        else:
+            pass
         arrays = tuple(t.detach().cpu().numpy().copy() for t in inputs)
         reference = np.asarray(family.reference(arrays), dtype=np.float64)
         independent = np.asarray(family.independent_reference(arrays), dtype=np.float64)
         if reference.shape != independent.shape or not np.isfinite(reference).all():
             raise ValueError(f"Invalid reference: {name}")
+        else:
+            pass
         if not np.allclose(reference, independent, rtol=1e-10, atol=1e-12):
             raise ValueError(f"Independent references disagree: {name}")
+        else:
+            pass
         emulated = np.asarray(family.emulate(arrays), dtype=np.float64)
         cpu_error = float(family.metric(emulated, reference))
         errors, output_hashes = [], []
@@ -113,11 +131,17 @@ def validate(names: list[str]) -> dict:
             output = output.detach().cpu().numpy()
             if output.shape != reference.shape or not np.isfinite(output).all():
                 raise ValueError(f"Invalid kernel output: {name}")
+            else:
+                pass
             if input_hashes(inputs) != before_hashes:
                 raise ValueError(f"Kernel mutated an input: {name}")
+            else:
+                pass
             error = float(family.metric(output.astype(np.float64), reference))
             if not np.isfinite(error):
                 raise ValueError(f"Non-finite error: {name}")
+            else:
+                pass
             errors.append(error)
             output_hashes.append(hashlib.sha256(output.tobytes()).hexdigest())
         budget = float(family.TOLERANCE)
@@ -145,6 +169,8 @@ def main(cases: str = ""):
     names = [name.strip() for name in cases.split(",") if name.strip()] if cases else sorted(cpu)
     if not names or len(names) != len(set(names)):
         raise ValueError("Select at least one case, without duplicates")
+    else:
+        pass
     import hashlib
     for name in names:
         expected = cpu[name]
@@ -152,6 +178,8 @@ def main(cases: str = ""):
             actual = hashlib.sha256((ROOT.parent / "triton_eval_cases" / name / filename).read_bytes()).hexdigest()
             if expected[f"{kind}_sha256"] != actual:
                 raise ValueError(f"CPU source changed: {name}/{filename}")
+            else:
+                pass
     result = validate.remote(names)
     check_cpu_agreement(result, cpu)
     dest = ROOT / "private_data" / "validation_gpu.json"

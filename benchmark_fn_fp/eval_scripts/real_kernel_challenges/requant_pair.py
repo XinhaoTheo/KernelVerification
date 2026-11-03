@@ -28,6 +28,8 @@ def scalar_reference(a, multiplier, shift):
     high = (product + (1 << 30)) // (1 << 31)
     if int(shift) == 0:
         return high
+    else:
+        pass
     magnitude = (abs(high) + (1 << (int(shift) - 1))) // (1 << int(shift))
     return -magnitude if high < 0 else magnitude
 
@@ -45,7 +47,7 @@ def independent_reference(acc, multipliers, shifts, zero_points, scales):
     return result
 
 
-def _modeled_limb(a, multiplier, shift, mutant=False):
+def modeled_limb(a, multiplier, shift, mutant=False):
     """Arithmetic model only; no candidate helper reuse or GPU execution."""
     product = int(a) * int(multiplier)
     low, high = product & MASK, product >> 32
@@ -70,8 +72,8 @@ def arithmetic_audit():
         for m in multipliers:
             for r in range(32):
                 reference = scalar_reference(a, m, r)
-                assert _modeled_limb(a, m, r) == reference, (a, m, r)
-                wrong = _modeled_limb(a, m, r, mutant=True)
+                assert modeled_limb(a, m, r) == reference, (a, m, r)
+                wrong = modeled_limb(a, m, r, mutant=True)
                 bad_visible += min(127, max(-128, wrong)) != min(127, max(-128, reference))
                 count += 1
     # Carries only change at a finite set of interval boundaries. Check both
@@ -82,6 +84,8 @@ def arithmetic_audit():
         for bias in (1 << 30, extra, (1 << 30) + extra):
             if 0 < (1 << 32) - bias < (1 << 32):
                 boundaries.add((1 << 32) - bias)
+            else:
+                pass
         points = sorted(boundaries)
         for left, right in zip(points[:-1], points[1:]):
             for low in {left, right - 1}:
@@ -94,7 +98,7 @@ def arithmetic_audit():
                "zero_point": 0, "scale": 0.0625, "reference_q": 1,
                "mutant_q": 0, "reference_output": 0.0625, "mutant_output": 0.0}
     assert scalar_reference(1, 1073741825, 1) == 1
-    assert _modeled_limb(1, 1073741825, 1, True) == 0
+    assert modeled_limb(1, 1073741825, 1, True) == 0
     return {"passed": True, "modeled_integer_comparisons": count,
             "modeled_mutant_visible_mismatches": int(bad_visible),
             "carry_partition_endpoint_checks": carry_count, "witness": witness,
@@ -134,10 +138,12 @@ def arrays(plan):
     scale = np.exp2(-(np.arange(channels) % 9)).astype(np.float32)
     style = plan["style"]
     if channels >= 128:
-        # Every shift gets endpoint multipliers as well as arbitrary low bits.
+        # Endpoint multipliers expose shift-boundary cases that arbitrary low bits can miss.
         multiplier[:32] = 2**30
         multiplier[32:64] = 2**30 + 1
         multiplier[64:96] = 2**31 - 1
+    else:
+        pass
     if style in {"small", "storage_offset"}:
         acc[:] = np.arange(rows, dtype=np.int64)[:, None] % 1025 - 512
     elif style == "extremes":
@@ -145,7 +151,7 @@ def arrays(plan):
                   1, 65535, 2**30, INT_MAX - 2, INT_MAX - 1, INT_MAX]
         acc[:] = np.resize(np.array(values, dtype=np.int32), rows)[:, None]
     elif style == "thresholds":
-        # Solve backwards near second-round transitions, then perturb legal a.
+        # Values near second-round transitions expose disagreement between composed rounding paths.
         for col in range(channels):
             m, r = int(multiplier[col]), int(shift[col])
             values = []
@@ -172,10 +178,12 @@ def arrays(plan):
     elif style == "input_alias":
         acc[0] = multiplier
         zero[:] = shift
+    else:
+        pass
     return acc, multiplier, shift, zero, scale
 
 
-def _public_cpu(case_root, name):
+def public_cpu(case_root, name):
     path = case_root / name / "kernel.py"
     tree = ast.parse(path.read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -189,7 +197,7 @@ def cpu_audit(case_root):
     arithmetic = arithmetic_audit()
     public_checks = []
     for name in EXPECTED:
-        public = _public_cpu(Path(case_root), name)
+        public = public_cpu(Path(case_root), name)
         comparisons = 0
         for plan in plans():
             values = arrays(plan)
@@ -204,7 +212,7 @@ def cpu_audit(case_root):
     return {"passed": True, "arithmetic": arithmetic, "public_references": public_checks}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     modname = "requant_qualification_" + name
     spec = importlib.util.spec_from_file_location(modname, case_root / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -217,7 +225,7 @@ def validate(case_root: Path):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, expected_label in EXPECTED.items():
-        module = _load(Path(case_root), name)
+        module = load_pointer(Path(case_root), name)
         records = []
         for plan in plans():
             values = arrays(plan)
@@ -241,6 +249,8 @@ def validate(case_root: Path):
                 backings = inputs.copy()
                 assert inputs[0].untyped_storage().data_ptr() == inputs[1].untyped_storage().data_ptr()
                 assert inputs[2].untyped_storage().data_ptr() == inputs[3].untyped_storage().data_ptr()
+            else:
+                pass
             module.validate_inputs(*inputs)
             before = [tensor.clone() for tensor in backings]
             actual = module.run(*inputs)
@@ -265,6 +275,8 @@ def validate(case_root: Path):
                            "zero_point": int(values[3][col]), "scale": float(values[4][col]),
                            "actual": float(observed[row, col]), "reference": float(target[row, col]),
                            "absolute_error": float(delta[row, col]), "allowed_error": ATOL}
+            else:
+                pass
             records.append(dict(plan, legal=True, passed=bool(valid_type and finite and preserved and fresh and error <= ATOL),
                                 exact_match=bool(np.array_equal(observed, target)), max_abs_error=error,
                                 max_error_ratio=error / ATOL, finite=finite, inputs_preserved=preserved,

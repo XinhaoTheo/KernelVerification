@@ -60,7 +60,7 @@ ARMS = {
 
 app = modal.App("kv-fn-fp-agentic-eval")
 
-def _make_image(numpy_version: str):
+def make_image(numpy_version: str):
     worker_image = (
         modal.Image.debian_slim(python_version="3.11")
         .pip_install("torch==2.8.0", "triton==3.4.0", f"numpy=={numpy_version}",
@@ -68,45 +68,63 @@ def _make_image(numpy_version: str):
     )
     if _IS_LOCAL:
         worker_image = worker_image.add_local_dir(str(REPO_ROOT / "verifier"), "/root/verifier")
+    else:
+        pass
     return worker_image
 
 
-image = _make_image("1.26.4")
+image = make_image("1.26.4")
 
 
-def _public_files_for_case(case_dir: pathlib.Path) -> dict[str, bytes]:
+def public_files_for_case(case_dir: pathlib.Path) -> dict[str, bytes]:
     """Only the public problem bundle crosses into an agent worker."""
     files = {}
     for name in sorted(_PUBLIC_FILES):
         path = case_dir / name
         if path.is_symlink():
             raise ValueError(f"Public input must not be a symlink: {path}")
+        else:
+            pass
         if path.is_file():
             files[name] = path.read_bytes()
-    _validate_public_payload(case_dir.name, files)
+        else:
+            pass
+    validate_public_payload(case_dir.name, files)
     return files
 
 
-def _validate_public_payload(entry: str, public_files: dict | None) -> None:
+def validate_public_payload(entry: str, public_files: dict | None) -> None:
     if not re.fullmatch(r"case_[A-Za-z0-9_]+", entry):
         raise ValueError(f"Invalid case directory name: {entry!r}")
+    else:
+        pass
     if not isinstance(public_files, dict):
         raise ValueError("An explicit per-case public_files payload is required")
+    else:
+        pass
     if not {"kernel.py", "problem.txt", "meta.json"} <= set(public_files) <= _PUBLIC_FILES:
         raise ValueError("Public bundle must contain kernel.py, problem.txt and neutral meta.json only, with optional LICENSE")
+    else:
+        pass
     if any(not isinstance(value, bytes) for value in public_files.values()):
         raise ValueError("Public bundle contents must be bytes")
+    else:
+        pass
     def unique_fields(pairs):
         result = {}
         for key, value in pairs:
             if key in result:
                 raise ValueError("Agent-visible meta.json must not contain duplicate fields")
+            else:
+                pass
             result[key] = value
         return result
 
     meta = json.loads(public_files["meta.json"], object_pairs_hook=unique_fields)
     if meta == {}:
         return
+    else:
+        pass
     # Historical public bundles use an explicit unknown result. Preserve their
     # original bytes, but never admit a result, a label, or arbitrary metadata.
     required = {"name", "status", "passed"}
@@ -118,25 +136,33 @@ def _validate_public_payload(entry: str, public_files: dict | None) -> None:
                and ("family" not in meta or meta["family"] in _NEUTRAL_META_FAMILIES))
     if not neutral:
         raise ValueError("Agent-visible meta.json must be empty or use the strict neutral legacy schema")
+    else:
+        pass
 
 
-def _materialize_public_case(entry: str, public_files: dict | None,
+def materialize_public_case(entry: str, public_files: dict | None,
                              expected_hashes: dict | None = None) -> dict:
     """Reset reused workers; expose only this case and no previous arm traces."""
     import hashlib
     import shutil
 
-    _validate_public_payload(entry, public_files)
+    validate_public_payload(entry, public_files)
     digests = {name: hashlib.sha256(data).hexdigest() for name, data in public_files.items()}
     if expected_hashes is not None:
         for kind, name in (("kernel", "kernel.py"), ("problem", "problem.txt")):
             if digests[name] != expected_hashes[f"{kind}_sha256"]:
                 raise ValueError(f"Public payload differs from checked source: {entry}/{name}")
+            else:
+                pass
+    else:
+        pass
     for root in (pathlib.Path(_REMOTE_CASE_ROOT), pathlib.Path(_REMOTE_TRACE_ROOT)):
         if root.is_symlink() or root.is_file():
             root.unlink()
         elif root.exists():
             shutil.rmtree(root)
+        else:
+            pass
     dest = pathlib.Path(_REMOTE_CASE_ROOT) / entry
     dest.mkdir(parents=True)
     for name, data in public_files.items():
@@ -144,11 +170,13 @@ def _materialize_public_case(entry: str, public_files: dict | None,
     visible_cases = sorted(path.name for path in pathlib.Path(_REMOTE_CASE_ROOT).iterdir())
     if visible_cases != [entry]:
         raise RuntimeError(f"Unexpected visible cases: {visible_cases}")
+    else:
+        pass
     return {"visible_cases": visible_cases, "public_files_sha256": digests,
             "previous_trace_root_removed": not pathlib.Path(_REMOTE_TRACE_ROOT).exists()}
 
 
-def _run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens: int,
+def run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens: int,
                   provider: str, timeout_s: int, dataset: str = "benchmark_fn_fp", trial: str = "legacy",
                   expected_hashes: dict | None = None, total_output_tokens: int = 0,
                   debate_budget_closeout: bool = False, require_claim_scope_fields: bool = False,
@@ -162,7 +190,7 @@ def _run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens:
 
     os.chdir("/root")
     sys.path.insert(0, "/root")
-    visibility = _materialize_public_case(entry, public_files, expected_hashes)
+    visibility = materialize_public_case(entry, public_files, expected_hashes)
     # Both set explicitly, not setdefault: Secret.from_dotenv injects the whole
     # .env into the container, and it pins AGENTIC_PROVIDER and AGENTIC_MODEL.
     # A setdefault would silently keep those and run the wrong model under the
@@ -194,19 +222,25 @@ def _run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens:
     # latency differences alone do not establish a cause for provider failures.
     if provider in {"fireworks", "openrouter"}:
         os.environ["AGENTIC_OPENAI_REASONING_EFFORT"] = "low"
+    else:
+        pass
 
     from verifier.agentic_run import main as agentic_main
-    from verifier.agentic.llm_trace import _exception_details
+    from verifier.agentic.llm_trace import exception_details
     from verifier.agentic.provenance import runtime_fingerprint
 
     agents = ARMS[arm]
     if dataset not in {"benchmark_fn_fp", "correlation_pair", "numerical_challenges",
                        "evidence_challenges", "real_kernel_challenges"}:
         raise ValueError(f"Unsupported source dataset: {dataset}")
+    else:
+        pass
     dataset_dir = _REMOTE_CASE_ROOT
     run_dir = Path(_REMOTE_TRACE_ROOT) / trial / dataset / entry / arm
     if run_dir.exists():
         raise FileExistsError(f"Remote trial already exists: {run_dir}")
+    else:
+        pass
     os.environ["AGENTIC_LLM_TRACE_DIR"] = str(run_dir / "llm_calls")
     os.environ["AGENTIC_LLM_TRACE_PROGRESS"] = "1"
     run_dir.mkdir(parents=True)
@@ -238,7 +272,7 @@ def _run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             result["returncode"] = agentic_main(argv)
     except Exception as exc:
-        result["error"] = json.dumps(_exception_details(exc), ensure_ascii=False)
+        result["error"] = json.dumps(exception_details(exc), ensure_ascii=False)
 
     verdict_path = run_dir / "verdict.json"
     if run_dir.exists():
@@ -255,27 +289,35 @@ def _run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens:
                 tar.add(str(run_dir), arcname=".")
             result["tar"] = blob.getvalue()
         except Exception as exc:
-            result["error"] = json.dumps(_exception_details(exc), ensure_ascii=False)
+            result["error"] = json.dumps(exception_details(exc), ensure_ascii=False)
+    else:
+        pass
     try:
         if verdict_path.exists():
             result["verdict"] = json.loads(verdict_path.read_text())
             if not isinstance(result["verdict"], dict):
                 raise ValueError("verdict.json must contain an object")
+            else:
+                pass
             result["ok"] = not result["error"] and result.get("returncode") == 0
         elif not result["error"]:
             result["error"] = f"no verdict.json at {verdict_path}"
+        else:
+            pass
         if not result["ok"] and not result["error"]:
             result["error"] = f"agentic runner returned {result.get('returncode')}"
+        else:
+            pass
     except Exception as exc:
         # The archive already contains all raw calls. A malformed verdict must
         # not prevent that paid work from being returned to the local caller.
-        result["error"] = json.dumps(_exception_details(exc), ensure_ascii=False)
+        result["error"] = json.dumps(exception_details(exc), ensure_ascii=False)
 
     result["stdout"] = buf.getvalue()
     return result
 
 
-def _worker_options(worker_image):
+def worker_options(worker_image):
     # Modal hydrates explicit dependencies positionally in the container.
     # Keep one Secret before the Image on both sides; the remote placeholder
     # receives the submitted secret's object id without reading a host .env.
@@ -285,7 +327,7 @@ def _worker_options(worker_image):
                 secrets=[secret])
 
 
-@app.function(**_worker_options(image))
+@app.function(**worker_options(image))
 def preflight_remote(entries: list[str], expected_hashes: dict,
                      public_files: dict | None = None) -> dict:
     """Exercise the same container/dependencies without any model calls or traces."""
@@ -298,11 +340,15 @@ def preflight_remote(entries: list[str], expected_hashes: dict,
 
     if not os.environ.get("FIREWORKS_API_KEY"):
         raise RuntimeError("FIREWORKS_API_KEY is missing in the worker environment")
+    else:
+        pass
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable in the worker environment")
+    else:
+        pass
     checked = {}
     for entry in entries:
-        visibility = _materialize_public_case(entry, (public_files or {}).get(entry), expected_hashes[entry])
+        visibility = materialize_public_case(entry, (public_files or {}).get(entry), expected_hashes[entry])
         checked[entry] = {**expected_hashes[entry], **visibility}
         # The existing artifact loader requires neutral meta.json too.
         from verifier.dataset import load_entry
@@ -311,7 +357,7 @@ def preflight_remote(entries: list[str], expected_hashes: dict,
             "runtime": runtime_fingerprint(capture_gpu=True), "model_calls": 0}
 
 
-@app.function(**_worker_options(image))
+@app.function(**worker_options(image))
 def run_one(entry: str, arm: str, max_rounds: int, model: str, max_tokens: int,
             provider: str, timeout_s: int, dataset: str = "benchmark_fn_fp", trial: str = "legacy",
             expected_hashes: dict | None = None, total_output_tokens: int = 0,
@@ -319,7 +365,9 @@ def run_one(entry: str, arm: str, max_rounds: int, model: str, max_tokens: int,
             public_files: dict | None = None) -> dict:
     if dataset == "numerical_pilot":
         raise ValueError("numerical_pilot is archived; excluded from new experiments")
-    return _run_one_impl(entry, arm, max_rounds, model, max_tokens, provider, timeout_s,
+    else:
+        pass
+    return run_one_impl(entry, arm, max_rounds, model, max_tokens, provider, timeout_s,
                          dataset, trial, expected_hashes, total_output_tokens, debate_budget_closeout,
                          require_claim_scope_fields, public_files)
 
@@ -347,18 +395,22 @@ def existing_valid_slots(benchmark_dir: pathlib.Path, traces_dir: str, dataset: 
             status = metadata[str((benchmark / row["path"]).resolve())].get("status")
             if status not in {None, "completed", "historical"} or row.get("runner_error"):
                 continue
+            else:
+                pass
             if row.get("verdict") in {"trust", "reject", "needs_more_evidence"} and row["outcome"] != "token_limit":
                 slots.add((row["case"], row["arm"]))
+            else:
+                pass
     return slots
 
 
-def _retain_failed_result(dest: pathlib.Path, error: Exception, *, kind: str,
+def retain_failed_result(dest: pathlib.Path, error: Exception, *, kind: str,
                           result: dict | None = None) -> dict:
     """Keep a failed collection recoverable without overwriting prior payloads."""
     from traces import update_trace_metadata
-    from verifier.agentic.llm_trace import _exception_details
+    from verifier.agentic.llm_trace import exception_details
 
-    detail = _exception_details(error)
+    detail = exception_details(error)
     detail["failure_kind"] = kind
     dest.mkdir(parents=True, exist_ok=True)
     archive = result.get("tar") if isinstance(result, dict) else None
@@ -367,6 +419,8 @@ def _retain_failed_result(dest: pathlib.Path, error: Exception, *, kind: str,
         with archive_path.open("xb") as handle:
             handle.write(archive)
         detail["recovery_archive"] = archive_path.name
+    else:
+        pass
     failure_path = dest / f"runner_failure_{uuid4().hex}.json"
     with failure_path.open("x") as handle:
         json.dump(detail, handle, indent=2, ensure_ascii=False)
@@ -379,7 +433,7 @@ def _retain_failed_result(dest: pathlib.Path, error: Exception, *, kind: str,
 
 
 @app.local_entrypoint()
-def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
+def main(arm: str = "solo", cases: str = "", all: bool = False, max_rounds: int = 0,
          provider: str = "anthropic", model: str = "", max_tokens: int = 0,
          skip_existing: bool = False, dataset: str = "benchmark_fn_fp", trial: str = "",
          total_output_tokens: int = 0, only_missing: bool = False,
@@ -387,13 +441,17 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
          require_claim_scope_fields: bool = False):
     if total_output_tokens < 0:
         raise ValueError("total_output_tokens must be nonnegative")
+    else:
+        pass
     if debate_budget_closeout and total_output_tokens <= 8192:
         raise ValueError("Budget closeout requires a total output budget greater than 8192")
-    if preflight_only and not arm:
-        arm = "both"
+    else:
+        pass
     if arm not in (*ARMS, "both"):
         print(f"--arm must be one of {sorted(ARMS)} or both", file=sys.stderr)
         raise SystemExit(1)
+    else:
+        pass
 
     # Imported here, not at module scope: Modal imports this module inside the
     # container too, where only /root/verifier and /root/cases are mounted. A
@@ -411,33 +469,51 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
     selected_arms = list(ARMS) if arm == "both" else [arm]
     if skip_existing and not trial:
         raise ValueError("--skip-existing requires --trial to identify the batch")
+    else:
+        pass
     cases_dir = dataset_cases_dir(REPO_ROOT, dataset)
     if not model:
         model = DEFAULT_MODEL_FOR_PROVIDER.get(provider, "")
         if not model:
             print(f"pass --model for provider {provider}", file=sys.stderr)
             raise SystemExit(1)
+        else:
+            pass
+    else:
+        pass
 
     # Every per-model setting comes from one row, so switching model cannot
     # leave max_tokens or the timeout behind at another model's value.
     profile = profile_for(model)
     if profile.known and profile.provider != provider:
         raise ValueError(f"Model {model} is profiled for {profile.provider}, not {provider}")
+    else:
+        pass
     if not max_tokens:
         max_tokens = profile.max_tokens
+    else:
+        pass
     if not profile.known:
         print(f"note: no profile for {model}; using max_tokens={max_tokens}, "
               f"timeout={profile.timeout_s}s, and its cost will read as unknown. "
               f"Add a row to models.PROFILES to fix both.", file=sys.stderr)
+    else:
+        pass
 
     names = [c.strip() for c in cases.split(",") if c.strip()] if cases else None
     if not names and not all:
         print("pass --cases a,b or --all", file=sys.stderr)
         raise SystemExit(1)
+    else:
+        pass
     if not names:
         names = case_names(REPO_ROOT, dataset)
+    else:
+        pass
     if len(names) != len(set(names)):
         raise ValueError("Duplicate case names")
+    else:
+        pass
     original_trial = experiment_trial_id(trial)
     trial = trial or (next_trial_id(names, selected_arms, traces_dir=profile.traces_dir)
                       if profile.traces_dir == "traces_glm" else new_trial_id())
@@ -453,31 +529,46 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
                     metadata = json.loads((existing / "trace_meta.json").read_text())
                     batch = metadata.get("original_trial") or metadata.get("trial") or trial
                     batches.add(batch)
+                else:
+                    pass
         if len(batches) > 1:
             raise ValueError(f"Cannot resume {trial}: selected traces belong to multiple experiment batches")
+        else:
+            pass
         if batches:
             original_trial = batches.pop()
+        else:
+            pass
+    else:
+        pass
     # Validate the entire batch before reserving traces or submitting any work.
     source_datasets = {name: case_dataset(REPO_ROOT, dataset, name, require_active=True) for name in names}
     source_hashes = {name: checked_case_hashes(REPO_ROOT, dataset, name) for name in names}
-    public_payloads = {name: _public_files_for_case(cases_dir / name) for name in names}
+    public_payloads = {name: public_files_for_case(cases_dir / name) for name in names}
     if preflight_only:
         print(json.dumps(preflight_remote.remote(names, source_hashes, public_payloads), indent=2), flush=True)
         return
+    else:
+        pass
     filled = (existing_valid_slots(REPO_ROOT / "benchmark_fn_fp", profile.traces_dir, dataset)
               if only_missing else set())
     jobs = []
     for n in names:
-        if not (cases_dir/n/"kernel.py").is_file():raise FileNotFoundError(n)
         for selected_arm in selected_arms:
             if (n, selected_arm) in filled:
                 print(f"skip {n}/{selected_arm}: existing valid judgment in {profile.traces_dir}")
                 continue
+            else:
+                pass
             dest = trace_path(n, selected_arm, traces_dir=profile.traces_dir, trial=trial)
             if skip_existing and (dest/"verdict.json").exists():
                 print(f"skip {n}/{selected_arm}/{trial}: completed trace")
                 continue
+            else:
+                pass
             if dest.exists():raise FileExistsError(f"Use a new trial; refusing overwrite: {dest}")
+            else:
+                pass
             jobs.append((n, selected_arm, max_rounds or (4 if selected_arm == "debate" else 10),
                          model, max_tokens, provider, profile.timeout_s, source_datasets[n], trial, source_hashes[n],
                          total_output_tokens, debate_budget_closeout, require_claim_scope_fields, public_payloads[n]))
@@ -522,6 +613,8 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
                 failure_kind = "trace_write"
                 if (result.get("entry"), result.get("arm")) != (entry, selected_arm):
                     raise ValueError(f"Remote result identity does not match {identity}")
+                else:
+                    pass
                 trace_dir = write_trace(
                     entry, selected_arm, traces_dir=profile.traces_dir, trial=trial,
                     tar=result.get("tar"),
@@ -532,7 +625,7 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
             except Exception as exc:
                 failures.append(identity)
                 try:
-                    detail = _retain_failed_result(dest, exc, kind=failure_kind, result=result)
+                    detail = retain_failed_result(dest, exc, kind=failure_kind, result=result)
                     diagnostic = detail["message"]
                 except Exception as save_error:
                     # Keep draining every future even if the local disk itself
@@ -548,9 +641,13 @@ def main(arm: str = "", cases: str = "", all: bool = False, max_rounds: int = 0,
             if not result["ok"]:
                 failures.append(identity)
                 print(f"      error: {str(result.get('error'))[:800]}", flush=True)
+            else:
+                pass
 
     print(f"\n{done}/{len(jobs)} complete, {len(failures)} failed"
           + (f": {', '.join(failures)}" if failures else ""))
     print("score it with: python benchmark_fn_fp/eval_scripts/summarize_traces.py")
     if failures:
         raise SystemExit(1)
+    else:
+        pass

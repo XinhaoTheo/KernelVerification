@@ -126,10 +126,12 @@ def judge_one(client, model: str, case, *, max_tokens: int = _DEFAULT_MAX_TOKENS
                 output_config={"format": {"type": "json_schema", "schema": VERDICT_SCHEMA}},
                 messages=[{"role": "user", "content": user_prompt}],
             )
-        except Exception as exc:  # transient 429/5xx, connection resets
+        except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"
             if attempt - escalations >= MAX_ATTEMPTS:
                 break
+            else:
+                pass
             time.sleep(BACKOFF_BASE_S * (2 ** (attempt - 1)))
             continue
 
@@ -148,6 +150,8 @@ def judge_one(client, model: str, case, *, max_tokens: int = _DEFAULT_MAX_TOKENS
             escalations += 1
             max_tokens *= 2
             continue
+        else:
+            pass
 
         # The schema-conforming JSON arrives in a text block. Opus 5 may emit a
         # thinking block first, so select by type rather than taking content[0].
@@ -158,8 +162,7 @@ def judge_one(client, model: str, case, *, max_tokens: int = _DEFAULT_MAX_TOKENS
         thinking = "".join(getattr(b, "thinking", "") or ""
                            for b in resp.content if getattr(b, "type", None) == "thinking")
         write_trace(
-            # This arm lives in its model's tree like any other, so a single
-            # call and a debate on the same model sit side by side.
+            # A shared model tree keeps methods comparable without treating API providers as separate models.
             case.name, "single_call", traces_dir=traces_dir_for(model),
             files={
                 "system_prompt.txt": SYSTEM_PROMPT,
@@ -189,7 +192,7 @@ def judge_one(client, model: str, case, *, max_tokens: int = _DEFAULT_MAX_TOKENS
             "stop_reason": None}
 
 
-def _write_results(out_path: Path, *, model: str, cases, results: dict[str, str],
+def write_results(out_path: Path, *, model: str, cases, results: dict[str, str],
                    details: dict[str, dict]) -> None:
     by_name = {c.name: c for c in cases}
     scored = score(results, [by_name[n] for n in results])
@@ -239,6 +242,8 @@ def main() -> int:
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("ANTHROPIC_API_KEY is not set", file=sys.stderr)
         return 1
+    else:
+        pass
 
     cases = load_cases()
     if args.cases:
@@ -246,8 +251,12 @@ def main() -> int:
         cases = [c for c in cases if c.name in wanted]
     elif not args.all and args.limit is None:
         parser.error("pass --all, --cases, or --limit")
+    else:
+        pass
     if args.limit is not None:
         cases = cases[: args.limit]
+    else:
+        pass
 
     from anthropic import Anthropic
 
@@ -271,7 +280,7 @@ def main() -> int:
         print(f"  {mark} got={info['verdict']} gt={case.ground_truth} "
               f"conf={info.get('confidence')} | {str(info.get('reason'))[:100]}")
         # Written after every case so an interrupted run keeps what it earned.
-        _write_results(out_path, model=args.model, cases=cases,
+        write_results(out_path, model=args.model, cases=cases,
                        results=results, details=details)
 
     print_report(f"Baseline 2: single {args.model} call, no tools", results, cases)
@@ -284,3 +293,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+else:
+    pass

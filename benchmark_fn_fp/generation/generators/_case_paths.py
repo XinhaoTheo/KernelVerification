@@ -14,4 +14,6 @@ def source_case_path(root, source_name):
             f"Source {source_name!r} is unregistered or retired; register a new "
             "global case ID before generating it. Retired IDs must not be reused."
         )
+    else:
+        pass
     return Path(root) / matches[0]

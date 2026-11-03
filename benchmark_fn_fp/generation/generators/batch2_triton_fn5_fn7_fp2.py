@@ -27,9 +27,6 @@ def add(name, group, seed_class, kernel_family, reference, failure_mode,
     ))
 
 
-# ---------------------------------------------------------------------------
-# FN5: sglang real per-token INT8 quantization kernel, stale-scale bug
-# ---------------------------------------------------------------------------
 add(
     name="fn5_sglang_int8_quant_stale_scale",
     group="FN", seed_class="FN5",
@@ -165,9 +162,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FN7: Liger RMSNorm real kernel, eps placement bug
-# ---------------------------------------------------------------------------
 add(
     name="fn7_liger_rmsnorm_eps_placement",
     group="FN", seed_class="FN7",
@@ -306,9 +300,6 @@ if __name__ == "__main__":
 )
 
 
-# ---------------------------------------------------------------------------
-# FP2: flash-attention real RoPE kernel, both conventions in one kernel
-# ---------------------------------------------------------------------------
 add(
     name="fp2_flashattn_rope_neox_vs_gptj",
     group="FP", seed_class="FP2",
@@ -510,3 +501,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+else:
+    pass

@@ -132,6 +132,8 @@ def compare(observed, bits, relative_tolerance=RTOL):
             "relative_error_upper_bound": float(worst[index]),
             "allowed_relative_error": relative_tolerance,
         }
+    else:
+        pass
     maximum = float(np.max(worst))
     return {
         "numeric_passed": bool(finite.all() and not failing.any() and not ambiguous.any()),
@@ -171,6 +173,8 @@ def arrays(plan):
             bits = bits[::-1].copy()
         elif style.endswith("shuffle"):
             rng.shuffle(bits)
+        else:
+            pass
     elif style == "subnormal_bits":
         bits = allowed[((allowed & 0x7F80) == 0) & ((allowed & 0x7F) != 0)]
     elif style == "signed_zeros":
@@ -208,7 +212,7 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, label in EXPECTED.items():
-        module = core._load(case_root, name, "exp2")
+        module = core.load_pointer(case_root, name, "exp2")
         records = []
         for plan in plans():
             bits, offset = arrays(plan), int(plan["offset"])

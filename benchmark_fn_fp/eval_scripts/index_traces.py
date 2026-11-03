@@ -30,6 +30,8 @@ def build_coverage(rows, details, metadata_by_path):
     for row in rows:
         if row["case"] in details and row["arm"] in ARMS:
             grouped[(row["case"], row["arm"])].append(row)
+        else:
+            pass
     totals = {arm: {"completed": 0, "missing": 0, "failed_or_unfinished": 0, "running": 0}
               for arm in ARMS}
     cases = []
@@ -50,29 +52,33 @@ def build_coverage(rows, details, metadata_by_path):
     return {"cases": cases, "totals": totals}
 
 
-def _target(row, benchmark):
+def target(row, benchmark):
     path = Path(row["path"]).relative_to("traces_glm")
     filename = "transcript.md" if (benchmark / row["path"] / "transcript.md").exists() else "trace_meta.json"
     return (path / filename).as_posix()
 
 
-def _raw_capture_complete(row, benchmark):
+def raw_capture_complete(row, benchmark):
     """Confirm saved payloads; raw_api_capture only says capture was enabled."""
     status = row.get("usage_coverage", {}).get("status")
     if status not in {None, "complete", "legacy_history"}:
         return False
+    else:
+        pass
     directory = benchmark / row["path"]
     calls = [path for path in (directory / "llm_calls").glob("*") if path.is_dir()]
     if calls:
         return status == "complete" and all(
             (call / "request.json").is_file() and (call / "response.json").is_file()
             for call in calls)
-    # Original single-call runs predate llm_calls but saved the full API pair.
+    else:
+        pass
+    # Older single-call runs remain auditable through their saved API request and response.
     return row["arm"] == "single_call" and all(
         (directory / filename).is_file() for filename in ("request.json", "raw_response.json"))
 
 
-def _coverage_lines(coverage, metadata_by_path, benchmark):
+def coverage_lines(coverage, metadata_by_path, benchmark):
     cases = coverage["cases"]
     lines = ["## 全题库三组覆盖", "",
         f"范围：case_map.json 中全部 {len(cases)} 个活跃案例，共 {len(cases) * len(ARMS)} 个 case-arm 槽位。",
@@ -86,7 +92,7 @@ def _coverage_lines(coverage, metadata_by_path, benchmark):
         lines.append(f"| {arm} | {count['completed']} | {count['missing']} | "
                      f"{count['failed_or_unfinished']} | {count['running']} | {remaining} |")
     selected = [slot["selected"] for case in cases for slot in case["arms"].values() if slot["selected"]]
-    uncaptured = sum(not _raw_capture_complete(row, benchmark) for row in selected)
+    uncaptured = sum(not raw_capture_complete(row, benchmark) for row in selected)
     lines += ["", "完成记录按最早的 created_at 选取；缺少日期的旧记录优先，并以迁移前路径稳定排序。"
         "不按正确性或置信度筛选；下方索引保留当前题库的全部尝试。",
         "本页是覆盖清单，不是统一协议的准确率对照：历史记录包含 OpenRouter 的 `z-ai/glm-5.3-flash` "
@@ -102,7 +108,7 @@ def _coverage_lines(coverage, metadata_by_path, benchmark):
             slot = case["arms"][arm]
             row = slot["selected"]
             if row:
-                cells.append(f"[{row['trial']}]({_target(row, benchmark)}) · {row['verdict']} / "
+                cells.append(f"[{row['trial']}]({target(row, benchmark)}) · {row['verdict']} / "
                              f"{outcomes.get(row['outcome'], row['outcome'])}")
             else:
                 cells.append(labels[slot["status"]])
@@ -120,6 +126,8 @@ def main():
     details = load_registry(BENCHMARK).get('case_details', {})
     if not details:
         raise ValueError('case_map.json has no complete case_details registry')
+    else:
+        pass
     rows = [row for row in rows if is_active_case(details.get(row['case'], {}))]
     coverage = build_coverage(rows, details, metadata_by_path)
     lines=['# GLM trace index','',
@@ -137,7 +145,7 @@ def main():
                   f'[归档](../{archive_root}/README.md)，不计入下方当前题库覆盖。'
                   '历史记录保留；归档不表示重跑或改判。', '']
     lines += curation_lines(details, trace_prefix="")
-    lines += _coverage_lines(coverage, metadata_by_path, BENCHMARK)
+    lines += coverage_lines(coverage, metadata_by_path, BENCHMARK)
     lines += ['', '## 全部历史 trials', '']
     current_collection = None
     for r in sorted(rows,key=lambda x:(case_sort_key(x['case']),x['arm'],trial_sort_key(x['trial']))):
@@ -147,12 +155,16 @@ def main():
             lines += ['', '### ' + DATASET_LABELS.get(collection, collection), '',
                       '| Dataset | Case | Arm | Trial | Model / provider | Status | Verdict / outcome | Trace |',
                       '| --- | --- | --- | --- | --- | --- | --- | --- |']
+        else:
+            pass
         status = metadata_by_path.get(r['path'], {}).get('status', 'legacy')
         lines.append(f"| {r['dataset']} | {r['case']} | {r['arm']} | {r['trial']} | "
                      f"{r.get('model')} / {r.get('provider')} | {status} | "
-                     f"{r.get('verdict')} / {r['outcome']} | [open]({_target(r, BENCHMARK)}) |")
+                     f"{r.get('verdict')} / {r['outcome']} | [open]({target(r, BENCHMARK)}) |")
     lines+=['',f'{len(rows)} recorded GLM trials. See [trace format](../TRACES.md) for provenance and capture limits.','']
     (BENCHMARK/'traces_glm/INDEX.md').write_text('\n'.join(lines))
     print(f'Indexed {len(rows)} GLM trials')
 
 if __name__=='__main__':main()
+else:
+    pass

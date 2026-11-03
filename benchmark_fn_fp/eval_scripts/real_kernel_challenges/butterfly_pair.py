@@ -66,6 +66,8 @@ def compare(observed, values):
                    "input_row": values[row].astype(np.int64).tolist(),
                    "actual": int(observed[index]), "reference": int(reference[index]),
                    "absolute_error": int(difference[index]), "allowed_error": 0}
+    else:
+        pass
     return {"numeric_passed": bool(not failed.any()), "finite": True,
             "elements": int(reference.size), "definite_failures": int(failed.sum()),
             "interval_ambiguous_elements": 0,
@@ -100,6 +102,8 @@ def arrays(plan):
             result = result[::-1].copy()
         elif style == "basis_minimum":
             result = (result.astype(np.int32) * -32768).astype(np.int16)
+        else:
+            pass
     elif style == "walsh_rows":
         assert batch == width
         result = basis_matrix(width).astype(np.int16)
@@ -241,6 +245,8 @@ def cpu_audit(case_root):
                 numeric = compare(result, values)
                 assert numeric["numeric_passed"], (name, plan, numeric)
                 checks.append({"case": name, "plan": plan, **numeric})
+            else:
+                pass
             observed = cpu_source_run(case_root, name, values)
             source_checks.append({"plan": plan, **compare(observed, values)})
         screens[name] = {"expected": EXPECTED[name],
@@ -253,7 +259,7 @@ def cpu_audit(case_root):
             "oracle_dependency_hashes": dependency_hashes()}
 
 
-def _load(case_root, name):
+def load_pointer(case_root, name):
     module_name = "butterfly_qualification_" + name
     spec = importlib.util.spec_from_file_location(module_name, Path(case_root) / name / "kernel.py")
     module = importlib.util.module_from_spec(spec)
@@ -266,7 +272,7 @@ def validate(case_root):
     cpu = cpu_audit(case_root)
     cases = {}
     for name, label in EXPECTED.items():
-        module = _load(case_root, name)
+        module = load_pointer(case_root, name)
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])

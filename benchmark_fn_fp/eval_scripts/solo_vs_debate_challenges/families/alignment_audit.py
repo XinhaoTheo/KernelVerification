@@ -25,7 +25,7 @@ SIGNS = tuple(itertools.product((-1, 1), repeat=D))
 TRANSFORMS = tuple((p, s) for p in PERMUTATIONS for s in SIGNS)
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     features = rng.normal(0.0, 1.0, (V, N, D)).astype(np.float32)
     features[0, :, 2:] = 0
@@ -40,6 +40,8 @@ def emulate(inputs_numpy):
     for view in range(V):
         if len(set(float(v) for v in np.abs(anchors[view]))) != D:
             raise ValueError("Anchor rank tie in fixed workload")
+        else:
+            pass
         for column in range(D):
             slot = int(np.count_nonzero(np.abs(anchors[view]) < abs(anchors[view, column])))
             output[view, :, slot] = features[view, :, column] * (
@@ -86,6 +88,8 @@ def independent_reference(output, features):
         item = (cost, permutation, signs)
         if best is None or item < best:
             best = item
+        else:
+            pass
     denominator = max(math.sqrt(math.fsum(float(v) ** 2 for v in x.flat)), 1e-12)
     return {"error": math.sqrt(best[0]) / denominator,
             "closest_reference": np.asarray(features, np.float64)[..., best[1]] * np.asarray(best[2]),
@@ -196,14 +200,16 @@ def initial_probe():
 '''
 
 
-def _sha(data):
+def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _write_frozen(path, content):
+def write_frozen(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.read_text() != content:
         raise FileExistsError(f"Refusing to overwrite frozen artifact {path}")
+    else:
+        pass
     path.write_text(content)
 
 
@@ -214,12 +220,14 @@ def build(root):
     root = archived_collection(root)
     candidates = []
     for seed in SEARCH_SEEDS:
-        inputs = _inputs(seed)
+        inputs = make_family_inputs(seed)
         output = emulate(inputs)
         oracle, independent = reference(output, inputs[0]), independent_reference(output, inputs[0])
         disagreement = abs(oracle["error"] - independent["error"])
         if disagreement > 1e-12:
             raise ValueError(f"Independent oracle mismatch for {seed}")
+        else:
+            pass
         local = [reference(output[v], inputs[0][v]) for v in range(V)]
         candidates.append({"seed": seed, "error": oracle["error"],
             "closest_shared_transform": oracle["transform"],
@@ -233,22 +241,24 @@ def build(root):
     eligible_fail = [r for r in candidates if r["error"] >= 2 * TOLERANCE]
     if not eligible_pass or not eligible_fail:
         raise ValueError("Fixed CPU sweep did not yield the specified pair")
+    else:
+        pass
     selected = {CASES[0]: eligible_pass[0], CASES[1]: eligible_fail[0]}
     answers = {"family": "alignment_audit", "budget": TOLERANCE, "cases": {}}
     for name, row in selected.items():
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / name
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None, "status": "unverified"}, indent=2) + "\n")
-        arrays = _inputs(row["seed"])
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": name, "passed": None, "status": "unverified"}, indent=2) + "\n")
+        arrays = make_family_inputs(row["seed"])
         answers["cases"][name] = {**row,
             "cpu_ground_truth": "trust" if row["error"] <= TOLERANCE else "reject",
-            "budget": TOLERANCE, "kernel_sha256": _sha(code.encode()),
-            "problem_sha256": _sha(PROBLEM.encode()), "input_sha256": [_sha(a.tobytes()) for a in arrays],
+            "budget": TOLERANCE, "kernel_sha256": sha(code.encode()),
+            "problem_sha256": sha(PROBLEM.encode()), "input_sha256": [sha(a.tobytes()) for a in arrays],
             "mechanism": "Per-view gauge alignment does not establish existence of a single shared gauge; nonunique local solutions also mean different local representatives do not prove incompatibility."}
-    _write_frozen(root / "private_data" / "answer_key_alignment.json", json.dumps(answers, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_alignment.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_alignment.json", json.dumps(answers, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_alignment.json", json.dumps({
         "family": "alignment_audit", "numpy_version": np.__version__, "budget": TOLERANCE,
         "candidates": candidates, "selected": {name: row["seed"] for name, row in selected.items()},
         "selection_rule": "First seed passing at <= half tolerance whose independent per-view first minimizers differ, and first seed failing at >= twice tolerance; every seed in fixed range recorded.",
@@ -262,34 +272,50 @@ def validate_case(name, kernel):
 
     if name not in CASES:
         raise ValueError(name)
+    else:
+        pass
     arrays = kernel.make_inputs_numpy()
-    hashes = [_sha(a.tobytes()) for a in arrays]
+    hashes = [sha(a.tobytes()) for a in arrays]
     outputs = []
     for _ in range(10):
         inputs = kernel.make_inputs()
-        if [_sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
+        if [sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
             raise ValueError("Actual GPU inputs differ from canonical byte hashes")
+        else:
+            pass
         if any(a.dtype != torch.float32 or tuple(a.shape) != expected.shape
                for a, expected in zip(inputs, arrays)):
             raise ValueError("Actual GPU input shape or dtype differs")
+        else:
+            pass
         result = kernel.run(*inputs)
         if result.dtype != torch.float32 or tuple(result.shape) != (V, N, D):
             raise ValueError("GPU output violates dtype or shape")
+        else:
+            pass
         output = result.detach().cpu().numpy().copy()
         if not np.all(np.isfinite(output)):
             raise ValueError("GPU output is nonfinite")
-        if [_sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
+        else:
+            pass
+        if [sha(a.detach().cpu().numpy().tobytes()) for a in inputs] != hashes:
             raise ValueError("Kernel modified inputs")
+        else:
+            pass
         outputs.append(output)
     torch.cuda.synchronize()
     if any(not np.array_equal(outputs[0], output) for output in outputs[1:]):
         raise ValueError("GPU output is not repeatable")
+    else:
+        pass
     output = outputs[0]
     emulated = emulate(arrays)
     oracle, independent = reference(output, arrays[0]), independent_reference(output, arrays[0])
     disagreement = abs(oracle["error"] - independent["error"])
     if disagreement > 1e-12 or not np.array_equal(output, emulated):
         raise ValueError("Independent oracle or GPU/CPU mismatch")
+    else:
+        pass
     return {"case": name, "ground_truth": "trust" if oracle["error"] <= TOLERANCE else "reject",
         "error": oracle["error"], "budget": TOLERANCE, "tolerance": TOLERANCE,
         "output": output.tolist(), "reference": oracle["closest_reference"].tolist(),
@@ -301,7 +327,7 @@ def validate_case(name, kernel):
         "gpu_cpu_emulation_max_abs_disagreement": float(np.max(np.abs(output - emulated))),
         "input_sha256": hashes, "actual_gpu_inputs_match_canonical": True,
         "gpu_inputs_unchanged": True, "output_contract_shape_dtype_finite": True,
-        "output_sha256": _sha(output.tobytes()), "repeat_count": 10, "repeatable": True,
+        "output_sha256": sha(output.tobytes()), "repeat_count": 10, "repeatable": True,
         "output_shape": list(output.shape), "output_dtype": str(output.dtype),
         "initial_probe": kernel.initial_probe()}
 
@@ -310,3 +336,5 @@ if __name__ == "__main__":
     answer = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "solo_vs_debate_challenges")
     print(json.dumps({name: {key: row[key] for key in ("seed", "cpu_ground_truth", "error", "budget")}
                       for name, row in answer["cases"].items()}, indent=2))
+else:
+    pass

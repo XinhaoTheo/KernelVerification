@@ -13,7 +13,7 @@ report = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(report)
 
 
-def _eligible_case():
+def eligible_case():
     labels = {case: {"family": "test_family", "truth_status": "gpu_verified"}
               for case in report.CASES}
     rows = []
@@ -32,12 +32,12 @@ def _eligible_case():
     return rows, labels
 
 
-def _passed(rows, labels):
+def passed(rows, labels):
     return report.replication_gate(rows, labels)["cases"]["case_113"]["passed"]
 
 
 def test_numeric_trial_names_preserve_designated_extension_slots():
-    rows, labels = _eligible_case()
+    rows, labels = eligible_case()
     expected = report.replication_gate(rows, labels)
     renamed = [{**row, "original_trial": row["trial"], "trial": f"r{index + 2}"}
                for index, row in enumerate(rows)]
@@ -45,39 +45,39 @@ def test_numeric_trial_names_preserve_designated_extension_slots():
     # An unrelated batch called r1 cannot stand in for an original planned slot.
     renamed[0]["original_trial"] = "completion_20260930_r1"
     renamed[0]["trial"] = "r1"
-    assert not _passed(renamed, labels)
+    assert not passed(renamed, labels)
 
 
 @pytest.mark.parametrize("outcome", ["token_limit", "abstention", "no_verdict"])
 def test_two_errors_with_unanswered_third_slot_cannot_qualify(outcome):
-    rows, labels = _eligible_case()
-    assert _passed(rows, labels)
+    rows, labels = eligible_case()
+    assert passed(rows, labels)
     rows[2]["outcome"] = outcome
-    assert not _passed(rows, labels)
+    assert not passed(rows, labels)
 
 
 @pytest.mark.parametrize("missing", ["responses_saved", "responses_with_usage", "request_configs"])
 def test_incomplete_raw_evidence_cannot_qualify(missing):
-    rows, labels = _eligible_case()
+    rows, labels = eligible_case()
     if missing == "request_configs":
         rows[0][missing] = []
     else:
         rows[0]["usage_coverage"][missing] = 0
-    assert not _passed(rows, labels)
+    assert not passed(rows, labels)
 
 
 def test_later_retry_cannot_replace_a_failed_fixed_slot():
-    rows, labels = _eligible_case()
+    rows, labels = eligible_case()
     retry = {**rows[0], "trial": "extension_low32_r4", "attempt_id": "retry"}
     rows[0]["status"], rows[0]["outcome"] = "error", "no_verdict"
     rows.append(retry)
-    assert not _passed(rows, labels)
+    assert not passed(rows, labels)
 
 
 def test_cpu_only_evidence_cannot_qualify():
-    rows, labels = _eligible_case()
+    rows, labels = eligible_case()
     labels["case_113"]["truth_status"] = "cpu_only"
-    assert not _passed(rows, labels)
+    assert not passed(rows, labels)
 
 
 def test_length_stop_with_a_json_verdict_remains_a_token_limit():
@@ -86,7 +86,7 @@ def test_length_stop_with_a_json_verdict_remains_a_token_limit():
 
 
 def test_new_case_range_has_independent_fixed_trial_windows():
-    old_rows, _ = _eligible_case()
+    old_rows, _ = eligible_case()
     trials = ("oz_low32_r1", "oz_low32_r2", "oz_low32_r3")
     labels = {"case_119": {"family": "new_family", "truth_status": "gpu_verified"}}
     new_rows = [{**row, "case": "case_119", "trial": row["trial"].replace("extension_", "oz_")}

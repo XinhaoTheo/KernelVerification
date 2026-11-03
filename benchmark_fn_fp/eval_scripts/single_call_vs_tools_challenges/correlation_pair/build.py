@@ -108,7 +108,7 @@ def measure(x, a, b, p):
     out = (ya + yb).astype(np.float32)
     denominator = max(float(np.linalg.norm(ref)), 0.001 * math.sqrt(M))
     error = float(np.linalg.norm(out.astype(np.float64) - ref) / denominator)
-    # Independent, high-accuracy scalar oracle on the original binary32 inputs.
+    # Independent scalar summation avoids sharing the candidate's reduction error.
     independent = np.array([math.fsum(float(x[j]) * float(a[i,j]) for j in range(K))
                             + math.fsum(float(x[j]) * float(b[p[i],j]) for j in range(K))
                             for i in range(M)])
@@ -140,6 +140,8 @@ def main():
     protected = (private, *(public / case for case in CASE_IDS))
     if any(path.exists() or path.is_symlink() for path in protected):
         raise RuntimeError("Case artifacts already exist; reconstruct in a fresh directory instead of overwriting frozen cases")
+    else:
+        pass
     attempts = []
     selected = None
     for seed in range(921000, 921128):
@@ -157,15 +159,19 @@ def main():
                 and abs(good["reference_norm"]/bad["reference_norm"]-1) < 0.02):
             selected = (seed,x,a,b,cancel,reinforce,good,bad)
             break
+        else:
+            pass
     ROOT.mkdir(parents=True, exist_ok=True)
     private.mkdir(parents=True, exist_ok=False)
     (private/"search_log.json").write_text(json.dumps(attempts,indent=2))
     if selected is None:
         raise RuntimeError("No qualifying pair; no model calls made")
+    else:
+        pass
     seed,x,a,b,cancel,reinforce,good,bad = selected
     key = {"budget":BUDGET,"numpy_version":np.__version__,
            "validation":"CPU emulation only; Triton GPU not run; no LLM evaluated", "cases":{}}
-    # Opaque case ordering, with no label in any visible artifact.
+    # Opaque IDs prevent the prompt from revealing the expected label.
     for name,p,metrics in [("case_105",reinforce,bad),("case_106",cancel,good)]:
         folder=public/name
         folder.mkdir(parents=True,exist_ok=False)
@@ -182,3 +188,5 @@ def main():
 
 
 if __name__ == "__main__": main()
+else:
+    pass

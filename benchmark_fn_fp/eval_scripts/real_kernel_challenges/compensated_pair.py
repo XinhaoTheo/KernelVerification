@@ -81,7 +81,7 @@ def compare(observed, bits, table=None):
     finite = np.isfinite(y)
     worst = np.nextafter(np.maximum(np.abs(y - lo), np.abs(y - hi)), np.inf)
     best = np.maximum(np.nextafter(np.maximum(np.maximum(lo - y, y - hi), 0.0), -np.inf), 0.0)
-    # Enclose the decimal constants themselves, not just FP64 operation rounding.
+    # Exact decimal constants can lie outside their rounded FP64 representations.
     atol_low, atol_high = np.nextafter(ATOL, -np.inf), np.nextafter(ATOL, np.inf)
     rtol_low, rtol_high = np.nextafter(RTOL, -np.inf), np.nextafter(RTOL, np.inf)
     allowed_low = np.nextafter(atol_low + np.nextafter(rtol_low * lo, -np.inf), -np.inf)
@@ -101,6 +101,8 @@ def compare(observed, bits, table=None):
                    "allowed_error_lower_bound": float(allowed_low[index]),
                    "allowed_error_upper_bound": float(allowed_high[index]),
                    "allowed_error": float(ATOL + RTOL * abs(ref[index]))}
+    else:
+        pass
     return {"numeric_passed": bool(finite.all() and not failing.any() and not uncertain.any()),
             "finite": bool(finite.all()), "elements": int(y.size),
             "definite_failures": int(failing.sum()), "interval_ambiguous_elements": int(uncertain.sum()),
@@ -158,7 +160,7 @@ def validate(case_root):
     table = reference_table()
     cases = {}
     for name, label in EXPECTED.items():
-        module = core._load(case_root, name, "pseudo_huber")
+        module = core.load_pointer(case_root, name, "pseudo_huber")
         records = []
         for plan in plans():
             values, offset = arrays(plan), int(plan["offset"])

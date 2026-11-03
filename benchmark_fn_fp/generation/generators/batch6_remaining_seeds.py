@@ -20,9 +20,6 @@ import pathlib
 REPO = pathlib.Path(__file__).resolve().parents[3]
 OUT = REPO / "benchmark_fn_fp" / "triton"
 
-# ==========================================================================
-# fn16 -- FN2: fully masked row takes a branch ordinary tests never enter
-# ==========================================================================
 MASKED_KERNEL = """
 import torch
 import triton
@@ -112,9 +109,6 @@ if __name__ == "__main__":
     test_kernel()
 """
 
-# ==========================================================================
-# fn17 -- FN5: percentile calibration collapses on outlier channels
-# ==========================================================================
 PCTL_KERNEL = """
 import torch
 import triton
@@ -220,9 +214,6 @@ if __name__ == "__main__":
     test_kernel()
 """
 
-# ==========================================================================
-# fn18 -- FN1: segmented top-1 routing, tie resolved against the stated rule
-# ==========================================================================
 ROUTE_KERNEL = """
 import torch
 import triton
@@ -315,9 +306,6 @@ if __name__ == "__main__":
     test_kernel()
 """
 
-# ==========================================================================
-# fp10 -- FP1: top-k boundary tie the specification leaves open
-# ==========================================================================
 TOPK_KERNEL = """
 import torch
 import triton
@@ -412,9 +400,6 @@ if __name__ == "__main__":
     test_kernel()
 """
 
-# ==========================================================================
-# fp11 -- FP4: FP8 (e4m3) round trip judged by an FP32-calibrated tolerance
-# ==========================================================================
 FP8_KERNEL = """
 import torch
 import triton
@@ -565,3 +550,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+else:
+    pass

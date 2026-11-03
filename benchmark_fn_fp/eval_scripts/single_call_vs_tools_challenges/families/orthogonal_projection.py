@@ -21,7 +21,7 @@ CALIBRATION_SEEDS = tuple(range(730100, 730164))
 SEARCH_SEEDS = tuple(range(830100, 830356))
 
 
-def _inputs(seed):
+def make_family_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     u = rng.normal(size=N).astype(np.float32)
     b = (1.125 * u.astype(np.float64) + EPSILON * rng.normal(size=N)).astype(np.float32)
@@ -71,13 +71,15 @@ def metric(output, reference_output):
     output, exact = (np.asarray(x, dtype=np.float64) for x in (output, reference_output))
     if output.shape != exact.shape or not np.isfinite(output).all():
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(x) ** 2 for x in (output - exact).flat))
     denominator = max(math.sqrt(math.fsum(float(x) ** 2 for x in exact.flat)), 1e-12)
     return numerator / denominator
 
 
-def _candidate(seed):
-    inputs = _inputs(seed)
+def candidate(seed):
+    inputs = make_family_inputs(seed)
     exact, decimal = reference(inputs), independent_reference(inputs)
     assert np.allclose(exact, decimal, rtol=1e-10, atol=1e-12)
     return {"seed": seed, "error": metric(emulate(inputs), exact),
@@ -152,13 +154,15 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _write_frozen(path, value):
+def write_frozen(path, value):
     if path.exists() and path.read_text() != value:
         raise FileExistsError(f"Refusing to replace frozen artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value)
 
@@ -168,31 +172,31 @@ def build(output_root):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    calibration = [_candidate(seed) for seed in CALIBRATION_SEEDS]
-    candidates = [_candidate(seed) for seed in SEARCH_SEEDS]
+    calibration = [candidate(seed) for seed in CALIBRATION_SEEDS]
+    candidates = [candidate(seed) for seed in SEARCH_SEEDS]
     selected = {"case_119": min(candidates, key=lambda row: row["error"]),
                 "case_120": max(candidates, key=lambda row: row["error"])}
     assert selected["case_119"]["error"] <= 0.75 * TOLERANCE
     assert selected["case_120"]["error"] >= 1.25 * TOLERANCE
     answer = {"family": "orthogonal_projection", "budget": TOLERANCE, "cases": {}}
     for case, row in selected.items():
-        inputs = _inputs(row["seed"])
+        inputs = make_family_inputs(row["seed"])
         exact, decimal, output = reference(inputs), independent_reference(inputs), emulate(inputs)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(row["seed"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps(
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps(
             {"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer["cases"][case] = dict(row, cpu_ground_truth="trust" if row["error"] <= TOLERANCE else "reject",
-            budget=TOLERANCE, kernel_sha256=_sha(code.encode()), problem_sha256=_sha(PROBLEM.encode()),
-            input_sha256=[_sha(x.tobytes()) for x in inputs], reference=exact.tolist(),
+            budget=TOLERANCE, kernel_sha256=sha(code.encode()), problem_sha256=sha(PROBLEM.encode()),
+            input_sha256=[sha(x.tobytes()) for x in inputs], reference=exact.tolist(),
             independent_reference=decimal.tolist(), emulated_output=output.tolist(),
             relative_margin_to_budget=abs(row["error"]-TOLERANCE)/TOLERANCE,
             mechanism="FP32 projection coefficient error rotates a small normalized residual.",
             construction_method="Minimum/maximum error of fixed 256-seed sweep; no model feedback.")
-    _write_frozen(root / "private_data" / "answer_key_orthogonal_projection.json", json.dumps(answer, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_orthogonal_projection.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_orthogonal_projection.json", json.dumps(answer, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_orthogonal_projection.json", json.dumps({
         "family": "orthogonal_projection", "numpy_version": np.__version__, "budget": TOLERANCE,
         "threshold_provenance": "0.01 fixed after separate arithmetic calibration and before formal search/model calls.",
         "calibration_candidates": calibration, "candidates": candidates,
@@ -207,3 +211,5 @@ if __name__ == "__main__":
     answer = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "single_call_vs_tools_challenges")
     print(json.dumps({case: {k: row[k] for k in ("cpu_ground_truth", "seed", "error", "budget")}
                       for case, row in answer["cases"].items()}, indent=2))
+else:
+    pass

@@ -23,7 +23,7 @@ SELECTED_SEED = 918233
 SEARCH_SEEDS = (918233, 470012, 519102)
 
 
-def _base_inputs(seed):
+def base_inputs(seed):
     rng = np.random.Generator(np.random.PCG64(seed))
     logits = rng.normal(0.0, 1.2, N).astype(np.float32)
     values = (1.0 + rng.normal(0.0, 1.0, (N, D))).astype(np.float32)
@@ -50,7 +50,7 @@ def independent_reference(inputs_numpy):
     ], dtype=np.float64)
 
 
-def _quantized_probabilities(logits):
+def quantized_probabilities(logits):
     logits = np.asarray(logits, dtype=np.float32)
     scale = np.max(np.abs(logits)) / np.float32(7.0)
     quantized = np.minimum(np.maximum(np.floor(logits / scale + np.float32(0.5)),
@@ -62,7 +62,7 @@ def _quantized_probabilities(logits):
 def emulate(inputs_numpy):
     """FP32 surrogate of the Triton quantize/softmax/weighted-reduction path."""
     logits, values = inputs_numpy
-    probabilities = _quantized_probabilities(logits)
+    probabilities = quantized_probabilities(logits)
     return np.sum(probabilities[:, None] * np.asarray(values, dtype=np.float32),
                   axis=0, dtype=np.float32)
 
@@ -72,24 +72,26 @@ def metric(output, reference_output):
     reference_output = np.asarray(reference_output, dtype=np.float64)
     if output.shape != reference_output.shape or not np.all(np.isfinite(output)):
         return float("inf")
+    else:
+        pass
     numerator = math.sqrt(math.fsum(float(x) ** 2 for x in (output - reference_output).flat))
     denominator = max(math.sqrt(math.fsum(float(x) ** 2 for x in reference_output.flat)),
                       0.001 * math.sqrt(reference_output.size))
     return numerator / denominator
 
 
-def _sha(value):
+def sha(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def _search():
+def search_candidates():
     records = []
     selected_candidates = []
     for seed in SEARCH_SEEDS:
-        logits, values = _base_inputs(seed)
+        logits, values = base_inputs(seed)
         exponentials = np.exp(logits.astype(np.float64) - float(np.max(logits)))
         probabilities = exponentials / np.sum(exponentials, dtype=np.float64)
-        residual = _quantized_probabilities(logits).astype(np.float64) - probabilities
+        residual = quantized_probabilities(logits).astype(np.float64) - probabilities
         direction_rng = np.random.Generator(np.random.PCG64(seed + 1))
         direction = direction_rng.normal(size=D)
         direction /= np.linalg.norm(direction)
@@ -116,6 +118,8 @@ def _search():
             records.append(row)
             if seed == SELECTED_SEED:
                 selected_candidates.append(row)
+            else:
+                pass
     passing = min(selected_candidates, key=lambda row: row["error"])
     failing = max(selected_candidates, key=lambda row: row["error"])
     assert passing["error"] <= TOLERANCE * 0.75
@@ -181,9 +185,11 @@ def make_inputs(device="cuda"):
 '''
 
 
-def _write_frozen(path, text):
+def write_frozen(path, text):
     if path.exists() and path.read_text() != text:
         raise FileExistsError(f"Refusing to replace an existing case/artifact: {path}")
+    else:
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -194,24 +200,24 @@ def build(output_root: Path):
     from single_call_vs_tools_challenges.archive_paths import archived_collection
 
     root = archived_collection(output_root)
-    search, selected = _search()
+    search, selected = search_candidates()
     answer_key = {"family": "softmax", "budget": TOLERANCE, "cases": {}}
     for case, selection in selected.items():
-        logits, values = _base_inputs(selection["seed"])
+        logits, values = base_inputs(selection["seed"])
         inputs = (logits, np.ascontiguousarray(values[selection["permutation"]]))
         exact, scalar, approximate = reference(inputs), independent_reference(inputs), emulate(inputs)
         error = metric(approximate, exact)
         code = KERNEL_TEMPLATE.replace("__SEED__", str(selection["seed"])).replace(
             "__PERMUTATION__", repr(selection["permutation"]))
         folder = root.parent / "triton_eval_cases" / case
-        _write_frozen(folder / "kernel.py", code)
-        _write_frozen(folder / "problem.txt", PROBLEM)
-        _write_frozen(folder / "meta.json", json.dumps({"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
+        write_frozen(folder / "kernel.py", code)
+        write_frozen(folder / "problem.txt", PROBLEM)
+        write_frozen(folder / "meta.json", json.dumps({"name": case, "passed": None, "status": "unverified"}, indent=2) + "\n")
         answer_key["cases"][case] = {
             "cpu_ground_truth": "trust" if error <= TOLERANCE else "reject",
             "error": error, "budget": TOLERANCE,
-            "kernel_sha256": _sha(code.encode()), "problem_sha256": _sha(PROBLEM.encode()),
-            "input_sha256": [_sha(x.tobytes()) for x in inputs],
+            "kernel_sha256": sha(code.encode()), "problem_sha256": sha(PROBLEM.encode()),
+            "input_sha256": [sha(x.tobytes()) for x in inputs],
             "reference_norm": float(np.linalg.norm(exact)),
             "reference": exact.tolist(), "emulated_output": approximate.tolist(),
             "oracle_max_abs_disagreement": float(np.max(np.abs(exact - scalar))),
@@ -219,8 +225,8 @@ def build(output_root: Path):
             "construction_method": selection["method"],
             "mechanism": "Quantized softmax probability error projects differently onto the same value-row multiset.",
         }
-    _write_frozen(root / "private_data" / "answer_key_softmax.json", json.dumps(answer_key, indent=2) + "\n")
-    _write_frozen(root / "private_data" / "search_log_softmax.json", json.dumps({
+    write_frozen(root / "private_data" / "answer_key_softmax.json", json.dumps(answer_key, indent=2) + "\n")
+    write_frozen(root / "private_data" / "search_log_softmax.json", json.dumps({
         "family": "softmax", "numpy_version": np.__version__, "budget": TOLERANCE,
         "selection_rule": "For seed 918233, select min/max error among all listed candidates; require >=25% margins.",
         "candidates": search, "selected": {case: {"seed": row["seed"], "method": row["method"]}
@@ -233,3 +239,5 @@ if __name__ == "__main__":
     result = build(Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "single_call_vs_tools_challenges")
     print(json.dumps({case: {key: row[key] for key in ("cpu_ground_truth", "error", "budget", "reference_norm", "relative_margin_to_budget")}
                       for case, row in result["cases"].items()}, indent=2))
+else:
+    pass

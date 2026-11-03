@@ -93,6 +93,8 @@ def compare(observed, values):
                    "input_row": np.asarray(values)[row].astype(float).tolist(), "actual": float(observed[index]),
                    "reference_center": float(center[index]), "reference_radius": float(radius[index]),
                    "error_lower_bound": float(error_lower[index]), "allowed_error_upper_bound": float(allowed_upper[index])}
+    else:
+        pass
     return {"numeric_passed": bool(passed.all()), "finite": bool(finite.all()), "elements": int(center.size),
             "definite_failures": int(failed.sum()), "interval_ambiguous_elements": int(ambiguous.sum()),
             "max_abs_error": float(distance.max()), "max_abs_error_upper_bound": float(error_upper.max()),
@@ -171,7 +173,11 @@ class _TL:
             if offset.ndim == 0:
                 if mask.any():
                     pointer.array[int(offset)] = np.asarray(value)[mask][0] if value.ndim else value
+                else:
+                    pass
                 return
+            else:
+                pass
             pointer.array[offset[mask]] = value[mask]
         else:
             pointer.array[offset] = value
@@ -188,7 +194,7 @@ class _TL:
     abs = staticmethod(np.abs)
 
 
-def _source_namespace(path):
+def source_namespace(path):
     tree = ast.parse(Path(path).read_text())
     selected = []
     for node in tree.body:
@@ -197,6 +203,8 @@ def _source_namespace(path):
         elif isinstance(node, ast.FunctionDef) and node.name in {"_reverse", "_twiddle", "_realfft", "validate_inputs", "reference", "make_inputs"}:
             node.decorator_list = []
             selected.append(node)
+        else:
+            pass
     namespace = {"tl": _TL, "torch": torch}
     exec(compile(ast.Module(body=selected, type_ignores=[]), str(path), "exec"), namespace)
     return namespace
@@ -213,7 +221,7 @@ def cpu_candidate(namespace, values):
     return output
 
 
-def _source_binding(case_root):
+def source_binding(case_root):
     result = {}
     for case in EXPECTED:
         path = Path(case_root) / case / "kernel.py"
@@ -234,11 +242,11 @@ def _source_binding(case_root):
 
 
 def cpu_audit(case_root):
-    proof, source = arithmetic_audit(), _source_binding(case_root)
+    proof, source = arithmetic_audit(), source_binding(case_root)
     cases = {}
     roots_audit = None
     for case, label in EXPECTED.items():
-        namespace = _source_namespace(Path(case_root) / case / "kernel.py")
+        namespace = source_namespace(Path(case_root) / case / "kernel.py")
         with gmpy2.context(precision=256):
             errors = []
             for j, value in enumerate(namespace["_COSINE"]):
@@ -288,6 +296,8 @@ def arrays(plan):
         values = np.eye(width, dtype=np.float16)
         if style == "basis_scaled":
             values *= np.float16(65504)
+        else:
+            pass
     elif style in {"zeros", "maximum", "alternating", "subnormal"}:
         patterns = {"zeros": [0., -0.], "maximum": [65504.], "alternating": [65504., -65504.], "subnormal": [2**-24, -2**-24, 0., -0.]}
         values = np.resize(np.array(patterns[style], dtype=np.float16), (batch, width))
@@ -302,7 +312,7 @@ def arrays(plan):
     return np.ascontiguousarray(values)
 
 
-def _load(case_root, case):
+def load_pointer(case_root, case):
     spec = importlib.util.spec_from_file_location("realfft_qualification_" + case, Path(case_root) / case / "kernel.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -315,7 +325,7 @@ def validate(case_root):
     prepared = [(plan, arrays(plan)) for plan in plans()]
     cases = {}
     for case, label in EXPECTED.items():
-        module = _load(case_root, case)
+        module = load_pointer(case_root, case)
         records = []
         for plan, values in prepared:
             batch, width, offset = plan["batch"], plan["width"], plan["offset"]
