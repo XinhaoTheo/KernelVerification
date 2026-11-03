@@ -10,6 +10,29 @@ kernel 随机抽取的代表性样本。公开 kernel 来自真实计算/缺陷�
 
 [Replication of cases 36, 41, 54 and 55](REPLICATION_RESULTS.md). Cases 61–90 and the new October 20 cases 91–102 have their three-arm results below.
 
+## Memory safety pilot
+
+November 3, 2026. This synthetic pair tests a memory error that output comparisons can miss. It is not yet in the active case registry or the success-case list. No evaluation model was called.
+
+Both versions sum the active prefix of each integer row. The first kernel writes partial sums to temporary storage. The control writes zero for inactive blocks. The changed version skips those writes. The second kernel reads all partial sums before it removes inactive values from the result. Reading unwritten storage violates the problem's memory safety requirement, even when the final sum is correct.
+
+Two GPU qualification runs used NVIDIA T4, PyTorch 2.8.0 and Triton 3.4.0. Both runs used identical kernel source and problem text. The latest run added checks for an active single row and inputs that share storage.
+
+| Implementation | Numerical and storage checks, latest run | Memcheck errors | Initcheck errors (total) | Supported label |
+|---|---:|---:|---:|---|
+| All partial sums initialized | 43/43 passed | 0 | 0 | Accept |
+| Inactive stores omitted | 43/43 passed | 0 | 192 | Reject |
+
+The diagnostic input has four rows of length 513, with active lengths `[0, 1, 129, 513]`. Both versions return `[0, -58, -105, -230]`, which matches the reference. All 24 printed Initcheck entries report uninitialized eight-byte reads at `finish_rows+0xd0` for the changed version. The tool reports 192 errors in total and suppresses 168 entries. Its process exits with the configured error code, 86. These findings support fixed implementation labels under the full stated requirements. They do not establish an advantage for a model with tools over a model without tools.
+
+[First qualification](private_data/qualification/memory_pair_r1.json) contains 41 checks per version. [Second qualification](private_data/qualification/memory_pair_r2.json) contains 43. Both records retain source text, hashes, commands, environment details and raw checker output. The first parser also listed the 168 unprinted errors as a summary entry. The second parser records that count separately. Those 168 errors are part of the total 192.
+
+The [construction](../eval_scripts/real_kernel_challenges/memory_pair.py) and [GPU runner](../eval_scripts/real_kernel_challenges/validate_memory_modal.py) can reproduce this qualification:
+
+```bash
+modal run benchmark_fn_fp/eval_scripts/real_kernel_challenges/validate_memory_modal.py
+```
+
 ## 实验后的保留分组
 
 当前优先比较**带工具验证流程与无工具单次调用**。[成功案例总表](../SUCCESS_CASES.md)收录 **11 例**，按当前 case 编号升序排列。最新加入的是 **case_100**：三轮正确数为无工具 0/3、Solo 3/3、Debate 3/3；这是小规模复测结果，不表示已经证明长期稳定收益或 Debate 优于 Solo。
