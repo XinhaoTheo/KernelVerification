@@ -93,7 +93,8 @@ as corrections. Unverifiable reported labels cannot activate the gate.
 
 def derive():
     result = base_report.derive(cases=CASES, trials=TRIALS)
-    result["comparisons"], result["gate"] = transfer_gate(result["rows"])
+    result["comparisons"], result["gate"] = transfer_gate(
+        [{**row, "case": Path(row["case"]).name} for row in result["rows"]])
     result["protocol"] = "README.md"
     result["designated_cases"], result["designated_trials"] = list(CASES), list(TRIALS)
     return result

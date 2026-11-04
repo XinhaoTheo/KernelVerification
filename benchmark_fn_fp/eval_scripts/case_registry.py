@@ -52,10 +52,15 @@ def archived_case_groups(details: dict) -> dict[str, list[str]]:
     groups = {}
     for case, detail in sorted(details.items(), key=lambda item: case_sort_key(item[0])):
         if not is_active_case(detail):
-            groups.setdefault(case_archive_root(detail) or "archive", []).append(case)
+            groups.setdefault(case_archive_root(detail) or "archive", []).append(case_directory_name(case))
         else:
             pass
     return groups
+
+
+def case_directory_name(case: str) -> str:
+    """Archive keys include storage scope so active numbers can grow independently."""
+    return Path(case).name
 
 
 def case_public_dir(benchmark: Path, case: str, detail: dict | None = None) -> Path:
@@ -71,7 +76,7 @@ def case_public_dir(benchmark: Path, case: str, detail: dict | None = None) -> P
     else:
         pass
     if detail.get("dataset") == "numerical_pilot":
-        return dataset_root(benchmark, "numerical_pilot") / "eval_cases" / case
+        return dataset_root(benchmark, "numerical_pilot") / "eval_cases" / case_directory_name(case)
     else:
         pass
     return benchmark / "triton_eval_cases" / case
@@ -92,7 +97,12 @@ def dataset_root(benchmark: Path, dataset: str) -> Path:
 
 def case_sort_key(name: str):
     match = re.fullmatch(r"case_(\d+)", name)
-    return (0, int(match.group(1))) if match else (1, name)
+    if match:
+        return (0, int(match.group(1)))
+    else:
+        pass
+    archived = re.fullmatch(r"(archive/[^/]+)/case_(\d+)", name)
+    return (1, archived.group(1), int(archived.group(2))) if archived else (1, name)
 
 
 def load_registry(benchmark: Path) -> dict:
@@ -102,7 +112,7 @@ def load_registry(benchmark: Path) -> dict:
 
 def case_aliases(case: str, detail: dict) -> set[str]:
     """Authenticate old identifiers without changing historical trace payloads."""
-    return {name for name in (case, detail.get("previous_id"), detail.get("source_name"),
+    return {name for name in (case, case_directory_name(case), detail.get("previous_id"), detail.get("source_name"),
                               *detail.get("aliases", [])) if isinstance(name, str)}
 
 
@@ -163,7 +173,8 @@ def validation_path(benchmark: Path, dataset: str) -> Path:
     return root / "validation_gpu.json"
 
 
-def resolve_trace_case(path_case: str, metadata: dict, registry: dict) -> tuple[str, str, str]:
+def resolve_trace_case(path_case: str, metadata: dict, registry: dict, *,
+                       archive_root: str | None = None) -> tuple[str, str, str]:
     """The directory determines identity; registered aliases authenticate old metadata.
 
     Metadata and API transcripts are immutable historical artifacts. In migrated
@@ -177,11 +188,20 @@ def resolve_trace_case(path_case: str, metadata: dict, registry: dict) -> tuple[
         return original, original, dataset
     else:
         pass
-    canonical = path_case
+    canonical = f"{archive_root}/{case_directory_name(path_case)}" if archive_root else path_case
     detail = details.get(canonical)
+    if detail is None and archive_root:
+        legacy = details.get(path_case)
+        if legacy is not None and case_archive_root(legacy) == archive_root:
+            canonical, detail = path_case, legacy
+        else:
+            pass
+    else:
+        pass
     if detail is None:
         matches = [(name, row) for name, row in details.items()
-                   if path_case in case_aliases(name, row) and row.get("dataset") == dataset]
+                   if path_case in case_aliases(name, row) and row.get("dataset") == dataset
+                   and case_archive_root(row) == archive_root]
         if len(matches) == 1:
             canonical, detail = matches[0]
         elif path_case in registry.get("retired_ids", []):
@@ -192,6 +212,10 @@ def resolve_trace_case(path_case: str, metadata: dict, registry: dict) -> tuple[
             return path_case, original, dataset
         else:
             raise ValueError(f"Trace case is absent from case_map.json: {path_case} ({dataset})")
+    else:
+        pass
+    if archive_root is not None and case_archive_root(detail) != archive_root:
+        raise ValueError(f"Trace archive mismatch for {canonical}: {archive_root}")
     else:
         pass
     expected_dataset = detail["dataset"]

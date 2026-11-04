@@ -32,6 +32,43 @@ def trace_link(collection, path, filename):
     return Path(os.path.relpath(Path(path) / filename, collection)).as_posix()
 
 
+def canonical_case_id(collection, dataset, case):
+    """A numeric archive selection must not resolve to a later active case."""
+    from benchmark_fn_fp.eval_scripts.case_registry import (
+        canonical_dataset, case_archive_root, case_directory_name, load_registry,
+    )
+
+    benchmark = benchmark_root(collection)
+    details = load_registry(benchmark).get("case_details", {})
+    if not details:
+        return case
+    else:
+        pass
+    scope = Path(collection).parent.relative_to(benchmark).as_posix()
+    scope = None if scope == "." else scope
+    candidates = [name for name, detail in details.items()
+                  if detail["dataset"] == canonical_dataset(dataset)
+                  and case_archive_root(detail) == scope
+                  and (name == case or case_directory_name(name) == case)]
+    if len(candidates) != 1:
+        raise ValueError(f"Unregistered or ambiguous case in archive scope: {case}/{dataset}")
+    else:
+        pass
+    return candidates[0]
+
+
+def public_case_dir(collection, case):
+    """Registered public paths separate archive identities from directory names."""
+    from benchmark_fn_fp.eval_scripts.case_registry import case_public_dir, load_registry
+
+    benchmark = benchmark_root(collection)
+    details = load_registry(benchmark).get("case_details", {})
+    if details:
+        return case_public_dir(benchmark, case, details[case])
+    else:
+        return Path(collection).parent / "triton_eval_cases" / Path(case).name
+
+
 def canonical_case_rows(collection, dataset, rows):
     """Read historical answer keys through the registry without rewriting them."""
     from benchmark_fn_fp.eval_scripts.case_registry import load_registry, remap_validation_cases

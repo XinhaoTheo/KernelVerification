@@ -76,12 +76,14 @@ def strip_name_header(text: str, case_name: str) -> tuple[str, str | None]:
 
 
 def next_case_number(registry: dict) -> int:
-    """Never reuse a retired ID or collide with another dataset's IDs."""
+    """Qualified archive IDs must not displace new active cases."""
     assigned = set(registry.get("cases", {})) | set(registry.get("case_details", {}))
     assigned.update(registry.get("retired_ids", []))
     highest = max((int(match.group(1)) for name in assigned
                    if (match := re.fullmatch(r"case_(\d+)", name))), default=0)
-    return max(highest + 1, registry.get("next_case_number", 1))
+    qualified_archives = any(name.startswith("archive/") for name in assigned)
+    fallback = 1 if qualified_archives else registry.get("next_case_number", 1)
+    return max(highest + 1, registry.get("next_active_case_number", fallback))
 
 
 def main() -> int:
@@ -191,6 +193,7 @@ def main() -> int:
         "shuffle_seed": SHUFFLE_SEED,
         "cases": mapping,
         "next_case_number": next_id,
+        "next_active_case_number": next_id,
         "retired_ids": sorted(set(registry.get("retired_ids", [])) | set(dropped),
                               key=lambda name: int(name.split("_")[1])),
     })

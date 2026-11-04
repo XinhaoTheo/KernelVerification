@@ -35,6 +35,10 @@ def runner(tmp_path, monkeypatch):
             self.mounts.append(args)
             return self
 
+        def run_function(self, function, **kwargs):
+            self.build_function = function
+            return self
+
     class App:
         def __init__(self, *args):
             pass
@@ -328,7 +332,7 @@ def test_archived_metadata_preserves_historical_identity_and_cannot_be_submitted
     benchmark = Path(__file__).resolve().parents[1] / "benchmark_fn_fp"
     details = read(benchmark / "case_map.json")["case_details"]
     for name in ("case_121", "case_123", "case_127", "case_129"):
-        row = details[name]
+        row = details[f"archive/input_specific/{name}"]
         assert not is_active_case(row)
         directory = benchmark / row["public_dir"]
         assert directory.is_relative_to(benchmark / "archive")

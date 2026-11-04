@@ -5,8 +5,8 @@
 | 看什么 | 入口 | 案例 |
 |---|---|---|
 | 有工具与无工具的区分案例 | [Tools vs No Tools](SUCCESS_CASES.md) | 11 个案例的总表、详情和复测结果；尚未证明 Solo 与 Debate 有稳定差异 |
-| 专门构造的真实 kernel 验证挑战 | [real_kernel_challenges](real_kernel_challenges/README.md) | case_33–case_102，共70题 |
-| kernel、输入生成器与合同 | [统一公开题目录](triton_eval_cases/) / [题目索引](CASE_INDEX.md) | case_01–case_102，共102题 |
+| 专门构造的真实 kernel 验证挑战 | [real_kernel_challenges](real_kernel_challenges/README.md) | case_33–case_104，共72题 |
+| kernel、输入生成器与合同 | [统一公开题目录](triton_eval_cases/) / [题目索引](CASE_INDEX.md) | case_01–case_104，共104题 |
 | 按输入构造标签的旧实验（已归档） | [archive/input_specific](archive/input_specific/README.md) | case_103–case_150，共48题；不进入当前统计和实验 |
 | 早期24题pilot（已归档） | [archive/numerical_pilot](archive/numerical_pilot/README.md) | case_151–case_174及72条GLM记录；停止扩展和重跑 |
 | 每次调用、失败和probe | [GLM traces](traces_glm/INDEX.md) | 当前102题，共440条GLM记录，按case/arm/rN |
@@ -56,7 +56,7 @@ benchmark_fn_fp/
 ├── SUCCESS_CASES.md    tools vs no tools: table, case details and repeats
 ├── success_cases/      one description per documented success case
 ├── triton/             32 current original cases, with answers ← scorer only
-├── triton_eval_cases/  102 public cases: case_01–case_102
+├── triton_eval_cases/  104 public cases: case_01–case_104
 ├── archive/input_specific/ case_103–case_150, old labels and experiment records
 ├── archive/numerical_pilot/ case_151–case_174, historical results and 72 GLM trials
 ├── real_kernel_challenges/ 70 purpose-built challenges; separate results
@@ -70,9 +70,9 @@ benchmark_fn_fp/
 └── modal_runner.py     shared Modal GPU execution wrapper
 ```
 
-There are **102 active cases**, numbered `case_01`–`case_102`: 32 original FN/FP cases and 70 purpose-built kernel challenges. Another **72 cases are archived** and excluded from current experiments. New active cases continue after the current active range. Historical identity mappings remain in `case_map.json`; raw experiment records keep their original contents.
+There are **104 active cases**, numbered `case_01`–`case_104`: 32 original FN/FP cases and 72 purpose-built kernel challenges. Another **72 cases are archived** and excluded from current experiments. New active cases continue after the current active range. Archived case names and paths stay fixed. Archive keys in `case_map.json` include the archive directory to keep their identity separate from active cases with the same number. Raw experiment records keep their original contents.
 
-Current public cases share `triton_eval_cases/`: `case_01`–`case_102`. Archived public files and traces live under their archive group. They are excluded from current coverage and default scoring.
+Current public cases share `triton_eval_cases/`: `case_01`–`case_104`. Archived public files and traces live under their archive group. They are excluded from current coverage and default scoring.
 Runner `--all` selects the requested dataset's registered cases, not every folder
 in the shared directory. Current CLI aliases use the new descriptive names;
 historical dataset IDs remain in trace metadata for compatibility.
@@ -138,7 +138,7 @@ The historical source names remain in `case_map.json` and private metadata:
 
 ## `triton_eval_cases/` — what a verifier actually sees
 
-The current original public copies are built from `triton/` by `benchmark_fn_fp/generation/generators/build_eval_cases.py`. The same directory also holds frozen kernel challenges `case_33`–`case_102`. The archived input-specific cases `case_103`–`case_150` and pilot cases `case_151`–`case_174` are stored separately. The example and source-to-public comparison below describe an original-suite case.
+The current original public copies are built from `triton/` by `benchmark_fn_fp/generation/generators/build_eval_cases.py`. The same directory also holds frozen kernel challenges `case_33`–`case_104`. The archived input-specific cases `case_103`–`case_150` and pilot cases `case_151`–`case_174` are stored separately. The example and source-to-public comparison below describe an original-suite case.
 
 ```
 triton_eval_cases/case_32/
@@ -294,7 +294,7 @@ harder — so nobody spends the money testing them again.
 
 ## `archive/input_specific/` — excluded input-based studies
 
-Cases 103–150 are excluded from current kernel verification. Cases 103–104 use identical code with different input domains. Cases 105–150 change selected input data or fixed parameter data while keeping the computation unchanged. The archive retains 48 public cases, their answers, 299 GLM trials and 11 Opus trials. [The archive index](archive/input_specific/README.md) records the reasons and locations. Archive paths use the current numbers; raw experiment records keep their original contents.
+Archived cases 103–150 under `archive/input_specific/` are excluded from current kernel verification. Within that archive, cases 103–104 use identical code with different input domains. Cases 105–150 change selected input data or fixed parameter data while keeping the computation unchanged. Active cases 103–104 in `triton_eval_cases/` are separate memory-safety cases. The archive retains 48 public cases, their answers, 299 GLM trials and 11 Opus trials. [The archive index](archive/input_specific/README.md) records the reasons and locations. Archive paths retain their stored numbers; new active cases do not change those paths or the raw experiment records.
 
 ## `archive/numerical_pilot/` — retired early survey
 

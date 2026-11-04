@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "single_call_vs_tools_challenges"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from single_call_vs_tools_challenges.archive_paths import benchmark_root, trace_link
+from single_call_vs_tools_challenges.archive_paths import benchmark_root, canonical_case_id, trace_link
 from case_registry import load_registry, remap_validation_cases
 from summarize_traces import build_report
 from generated_results import compact_results, replace_results
@@ -140,6 +140,7 @@ def derive(root=ROOT, *, cases=None):
     validation = {**validation, "cases": remap_validation_cases(
         validation.get("cases", {}), DATASET, load_registry(benchmark))}
     if cases is not None:
+        cases = tuple(canonical_case_id(root, DATASET, case) for case in cases)
         validation = {**validation, "cases": {case: row for case, row in validation["cases"].items() if case in cases}}
     else:
         pass

@@ -1,6 +1,6 @@
 # 专门构造的真实 kernel 验证挑战
 
-This collection contains current cases 33–102. All case numbers on this page use the current [case index](../CASE_INDEX.md). Raw experiment records retain their recorded contents.
+This collection contains current cases 33–104. All case numbers on this page use the current [case index](../CASE_INDEX.md). Raw experiment records retain their recorded contents.
 
 2026-10-09。该组是**针对验证机制专门准备的研究挑战集**，不是从生产
 kernel 随机抽取的代表性样本。公开 kernel 来自真实计算/缺陷机制或历史修复，
@@ -10,9 +10,11 @@ kernel 随机抽取的代表性样本。公开 kernel 来自真实计算/缺陷�
 
 [Replication of cases 36, 41, 54 and 55](REPLICATION_RESULTS.md). Cases 61–90 and the new October 20 cases 91–102 have their three-arm results below.
 
-## Memory safety pilot
+## Memory safety pilot: cases 103–104
 
-November 3, 2026. This synthetic pair tests a memory error that output comparisons can miss. It is not yet in the active case registry or the success-case list. No evaluation model was called.
+November 3, 2026. Cases [103](../triton_eval_cases/case_103/kernel.py) and [104](../triton_eval_cases/case_104/kernel.py) form a synthetic pair that tests a memory error that output comparisons can miss. Both are registered active cases. They are not in the success-case list. Qualification used no evaluation model calls; agent comparison results are separate.
+
+The first agent comparison submitted six requests: both cases with No tools, Solo and Debate, using GLM-5p3 through Fireworks. All six requests failed with HTTP 401 before a model judgment was returned. There are zero completed judgments, so accuracy and a tools advantage cannot be measured. The [experiment record](private_data/experiment_20261103_memory.json) retains the configuration, source checks and errors. The failed attempts remain in the traces.
 
 Both versions sum the active prefix of each integer row. The first kernel writes partial sums to temporary storage. The control writes zero for inactive blocks. The changed version skips those writes. The second kernel reads all partial sums before it removes inactive values from the result. Reading unwritten storage violates the problem's memory safety requirement, even when the final sum is correct.
 
@@ -43,7 +45,7 @@ modal run benchmark_fn_fp/eval_scripts/real_kernel_challenges/validate_memory_mo
 | 历史工具收益候选 | 3 | [case_62](../traces_glm/case_62/)、[case_68](../traces_glm/case_68/)、[case_81](../traces_glm/case_81/) | 曾观察到判断差距，但未纳入当前 11 例说明；复测与原始结果继续保留 |
 | 普通候选 | 56 | [case_33](../traces_glm/case_33/)、[case_34](../traces_glm/case_34/)、[case_35](../traces_glm/case_35/)、[case_37](../traces_glm/case_37/)、[case_38](../traces_glm/case_38/)、[case_39](../traces_glm/case_39/)、[case_40](../traces_glm/case_40/)、[case_42](../traces_glm/case_42/)、[case_43](../traces_glm/case_43/)、[case_44](../traces_glm/case_44/)、[case_45](../traces_glm/case_45/)、[case_46](../traces_glm/case_46/)、[case_47](../traces_glm/case_47/)、[case_48](../traces_glm/case_48/)、[case_49](../traces_glm/case_49/)、[case_50](../traces_glm/case_50/)、[case_51](../traces_glm/case_51/)、[case_52](../traces_glm/case_52/)、[case_53](../traces_glm/case_53/)、[case_56](../traces_glm/case_56/)、[case_57](../traces_glm/case_57/)、[case_58](../traces_glm/case_58/)、[case_59](../traces_glm/case_59/)、[case_60](../traces_glm/case_60/)、[case_61](../traces_glm/case_61/)、[case_63](../traces_glm/case_63/)、[case_64](../traces_glm/case_64/)、[case_65](../traces_glm/case_65/)、[case_66](../traces_glm/case_66/)、[case_67](../traces_glm/case_67/)、[case_69](../traces_glm/case_69/)、[case_70](../traces_glm/case_70/)、[case_71](../traces_glm/case_71/)、[case_72](../traces_glm/case_72/)、[case_73](../traces_glm/case_73/)、[case_75](../traces_glm/case_75/)、[case_77](../traces_glm/case_77/)、[case_79](../traces_glm/case_79/)、[case_80](../traces_glm/case_80/)、[case_82](../traces_glm/case_82/)、[case_83](../traces_glm/case_83/)、[case_84](../traces_glm/case_84/)、[case_85](../traces_glm/case_85/)、[case_87](../traces_glm/case_87/)、[case_88](../traces_glm/case_88/)、[case_89](../traces_glm/case_89/)、[case_91](../traces_glm/case_91/)、[case_92](../traces_glm/case_92/)、[case_93](../traces_glm/case_93/)、[case_95](../traces_glm/case_95/)、[case_96](../traces_glm/case_96/)、[case_97](../traces_glm/case_97/)、[case_98](../traces_glm/case_98/)、[case_99](../traces_glm/case_99/)、[case_101](../traces_glm/case_101/)、[case_102](../traces_glm/case_102/) | 保留正确／错误实现、来源和全部 traces，计入完整题库统计 |
 
-`case_map.json` 的 `tool_gain_observed` 包含已收录案例和历史候选；成功案例总表列出当前已整理的 11 例。当前题库统一使用 case_01–case_102，下一新题从 case_103 开始。成功案例沿用题库编号，公开题目、说明文件和 traces 中的 case ID 一致。分组不改变固定标签，也不改变完整题库的准确率统计。
+`case_map.json` 的 `tool_gain_observed` 包含已收录案例和历史候选；成功案例总表列出当前已整理的 11 例。当前题库统一使用 case_01–case_104，下一新题从 case_105 开始。成功案例沿用题库编号，公开题目、说明文件和 traces 中的 case ID 一致。分组不改变固定标签，也不改变完整题库的准确率统计。
 
 ## 固定标签与公开合同
 

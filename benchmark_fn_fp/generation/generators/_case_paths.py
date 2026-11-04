@@ -12,8 +12,16 @@ def source_case_path(root, source_name):
     if len(matches) != 1:
         raise ValueError(
             f"Source {source_name!r} is unregistered or retired; register a new "
-            "global case ID before generating it. Retired IDs must not be reused."
+            "active case ID before generating it. Retired IDs must not be reused."
         )
     else:
         pass
-    return Path(root) / matches[0]
+    case = matches[0]
+    if details[case].get("status", "active") != "active" or case.startswith("archive/"):
+        raise ValueError(
+            f"Source {source_name!r} is archived; frozen cases cannot be regenerated. "
+            "Register a new active case ID for a new implementation."
+        )
+    else:
+        pass
+    return Path(root) / case

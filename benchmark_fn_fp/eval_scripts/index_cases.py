@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path
 
-from case_registry import (archived_case_groups, case_archive_root, case_collection,
+from case_registry import (archived_case_groups, case_archive_root, case_collection, case_directory_name,
                            case_sort_key, dataset_root, is_active_case, load_registry)
 from datasets import cases_dir
 
@@ -105,7 +105,8 @@ def main():
         max((case_sort_key(case)[1] for case in active_cases
              if case_sort_key(case)[0] == 0), default=0) + 1)
     lines = ["# Benchmark 案例总索引", "",
-        "本页、题目目录和 traces 使用同一套当前 `case_数字` 编号。来源和历史映射保存在 case_map.json。",
+        "当前题库使用连续的 `case_数字` 编号。归档保留原有编号和目录，新增当前题不会移动旧文件。来源和历史映射保存在 case_map.json。",
+        "当前题与归档题按所属目录区分；case_map.json 的归档键包含归档目录，因此同一数字不会混淆题目或标签。",
         "本页是说明与答案侧索引，不作为模型输入。编号描述实验来源，不保证某种方法一定获胜。", "",
         f"当前 {len(active_cases)} 题；另有 {len(archived)} 题已归档。当前编号：{case_ranges(active_cases)}。归档题不进入默认实验，也不计入当前题数。", "",
         "| 编号范围 | 数量 | 测什么 | 说明与题目 |", "|---|---:|---|---|"]
@@ -126,7 +127,7 @@ def main():
     lines += [""] + curation_lines(details)
     lines += ["", f"新增当前题接在当前题库末尾编号；下一当前编号为 `case_{next_active:02}`。归档编号不表示当前题数。",
         "`real_kernel_challenges/` 保存真实源码衍生的专门构造挑战；标签针对固定实现与合同，结果单独统计。", "",
-        "下表只使用当前编号。归档条目单独标明，不属于当前实验题库。", "",
+        "下表列出目录中的编号。归档条目单独标明，不属于当前实验题库。", "",
         "| 编号 | 状态 | 题库 / 来源机制 | 公开题目 | GLM traces |",
         "|---|---|---|---|---|"]
     for case, row in sorted(details.items(), key=lambda item: case_sort_key(item[0])):
@@ -143,9 +144,10 @@ def main():
         else:
             pass
         archive = case_archive_root(row)
+        name = case_directory_name(case)
         trace_root = f"{archive}/traces_glm" if archive else "traces_glm"
-        traces = f"[记录]({trace_root}/{case}/)" if (ROOT / trace_root / case).is_dir() else "无 GLM 记录"
-        lines.append(f"| `{case}` | {state} | {source} | "
+        traces = f"[记录]({trace_root}/{name}/)" if (ROOT / trace_root / name).is_dir() else "无 GLM 记录"
+        lines.append(f"| `{name}` | {state} | {source} | "
                      f"[kernel]({public}/kernel.py) · [合同]({public}/problem.txt) | {traces} |")
     lines += ["", "## 如何读 traces", "",
         "`traces_glm/<case>/<arm>/<trial>/` 中，`single_call` 是无工具单次调用，`solo` 是单 agent 加工具，"
@@ -163,7 +165,7 @@ def main():
         "如需机器可读汇总可显式请求 JSON。原始模型调用与 GPU 记录不属于可重建汇总。", "",
         "本页由 `eval_scripts/index_cases.py` 根据 `case_map.json` 生成。", ""]
     (ROOT / "CASE_INDEX.md").write_text("\n".join(lines))
-    print(f"Indexed {len(details)} globally numbered cases")
+    print(f"Indexed {len(active_cases)} active cases and {len(archived)} archived cases")
 
 
 if __name__ == "__main__":

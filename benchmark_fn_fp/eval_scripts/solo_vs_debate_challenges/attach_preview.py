@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from benchmark_fn_fp.eval_scripts.single_call_vs_tools_challenges.archive_paths import (
-    canonical_case_rows, frozen_case_id,
+    canonical_case_rows, frozen_case_id, public_case_dir,
 )
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "solo_vs_debate_challenges"
@@ -35,11 +35,11 @@ def main(path):
         pass
     changes = []
     for name, row in preview_cases.items():
-        if name in frozen or (ROOT.parent / "traces_glm" / name).exists():
+        if name in frozen or (ROOT.parent / "traces_glm" / Path(name).name).exists():
             raise ValueError(f"Cannot amend frozen or evaluated case: {name}")
         else:
             pass
-        path = ROOT.parent / "triton_eval_cases" / name / "problem.txt"
+        path = public_case_dir(ROOT, name) / "problem.txt"
         old = path.read_text()
         if MARKER in old:
             raise ValueError(f"Initial results already attached: {name}")

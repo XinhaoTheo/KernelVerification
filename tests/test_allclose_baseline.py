@@ -1,6 +1,7 @@
 """Protect comparison semantics and the frozen public-input baseline protocol."""
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import subprocess
@@ -68,6 +69,8 @@ def test_every_active_modern_case_has_explicit_public_comparison():
     # AES bytes require exact equality.
     ("aes", [0, 127, 255], [0, 127, 255], "uint8", True),
     ("aes", [0, 127, 255], [0, 126, 255], "uint8", False),
+    ("memory", [0, -(2**28), 32767 * 8192], [0, -(2**28), 32767 * 8192], "int64", True),
+    ("memory", [0, -(2**28), 32767 * 8192], [0, -(2**28) + 1, 32767 * 8192], "int64", False),
 ])
 def test_new_family_profiles_apply_the_public_numerical_requirement(
         cohort, reference, actual, dtype, passed):
@@ -77,6 +80,31 @@ def test_new_family_profiles_apply_the_public_numerical_requirement(
         torch.tensor(actual, dtype=kind), torch.tensor(reference, dtype=kind),
         comparison_profile({"cohort": cohort}), ())[0]
     assert row["passed"] is passed
+
+
+@pytest.mark.parametrize("case", ["case_103", "case_104"])
+def test_memory_public_generator_and_reference_support_the_numerical_baseline(case):
+    torch = pytest.importorskip("torch")
+    public = ROOT / "benchmark_fn_fp" / "triton_eval_cases" / case / "kernel.py"
+    source = public.read_text()
+    # The CPU reference can be checked without importing GPU-only Triton definitions.
+    functions = ast.Module(body=[node for node in ast.parse(source).body
+                                if isinstance(node, ast.FunctionDef)
+                                and node.name in {"validate_inputs", "reference", "make_inputs"}],
+                           type_ignores=[])
+    namespace = {"torch": torch}
+    exec(compile(functions, str(public), "exec"), namespace)
+    values, lengths = namespace["make_inputs"](device="cpu", seed=0)
+    defaults = generator_defaults(source)
+    assert values.shape == (defaults["batch"], defaults["length"])
+    assert values.dtype == torch.int16 and lengths.dtype == torch.int32
+    expected = torch.tensor([sum(row[:length]) for row, length in zip(values.tolist(), lengths.tolist())],
+                            dtype=torch.int64)
+    reference = namespace["reference"](values, lengths)
+    profile = comparison_profile({"cohort": "memory"})
+    assert profile["scope"] == "numerical_outputs_only"
+    assert reference.dtype == torch.int64 and reference.shape == (defaults["batch"],)
+    assert compare_outputs(reference, expected, profile, (values, lengths))[0]["passed"]
 
 
 def test_integer_comparison_does_not_round_through_float64():

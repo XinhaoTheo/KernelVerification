@@ -61,11 +61,35 @@ ARMS = {
 
 app = modal.App("kv-fn-fp-agentic-eval")
 
+
+def install_sanitizer():
+    import hashlib
+    import io
+    import tarfile
+    import urllib.request
+
+    version = "12.8.93"
+    url = f"https://developer.download.nvidia.com/compute/cuda/redist/cuda_sanitizer_api/linux-x86_64/cuda_sanitizer_api-linux-x86_64-{version}-archive.tar.xz"
+    expected = "ae3574f052c0e06c95305962668eb1fe6ab571dfbb58b305fdb14d523bb1b240"
+    payload = urllib.request.urlopen(url, timeout=120).read()
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError("Compute Sanitizer archive hash mismatch")
+    else:
+        pass
+    root = pathlib.Path("/opt/kv-sanitizer")
+    root.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:xz") as archive:
+        archive.extractall(root, filter="data")
+    binary = root / f"cuda_sanitizer_api-linux-x86_64-{version}-archive/compute-sanitizer/compute-sanitizer"
+    pathlib.Path("/usr/local/bin/compute-sanitizer").symlink_to(binary)
+
+
 def make_image(numpy_version: str):
     worker_image = (
         modal.Image.debian_slim(python_version="3.11")
         .pip_install("torch==2.8.0", "triton==3.4.0", f"numpy=={numpy_version}",
                      "anthropic", "openai", "python-dotenv")
+        .run_function(install_sanitizer)
     )
     if _IS_LOCAL:
         worker_image = worker_image.add_local_dir(str(REPO_ROOT / "verifier"), "/root/verifier")
@@ -334,10 +358,14 @@ def preflight_remote(entries: list[str], expected_hashes: dict,
     """Exercise the same container/dependencies without any model calls or traces."""
     import os
     import torch
+    import subprocess
+    import tempfile
     from pathlib import Path
 
     sys.path.insert(0, "/root")
     from verifier.agentic.provenance import runtime_fingerprint
+    from verifier.agentic.state import Role, RunState
+    from verifier.agentic.tools.registry import ToolContext, build_core_registry
 
     if not os.environ.get("FIREWORKS_API_KEY"):
         raise RuntimeError("FIREWORKS_API_KEY is missing in the worker environment")
@@ -354,8 +382,32 @@ def preflight_remote(entries: list[str], expected_hashes: dict,
         # The existing artifact loader requires neutral meta.json too.
         from verifier.dataset import load_entry
         load_entry(entry, dataset_dir=Path(_REMOTE_CASE_ROOT))
+    version = subprocess.run(["compute-sanitizer", "--version"], capture_output=True,
+                             text=True, check=True)
+    diagnostics = {}
+    os.environ["AGENTIC_PROBE_SANDBOX"] = "off"
+    with tempfile.TemporaryDirectory(prefix="kv-sanitizer-preflight-") as temporary:
+        registry = build_core_registry()
+        state = RunState(entry="sanitizer_preflight")
+        context = ToolContext(state=state, run_dir=Path(temporary),
+                              current_role=Role.SOLO.value)
+        for mode in ("memcheck", "initcheck"):
+            result = registry.call("run_python_probe", {
+                "code": "import json, torch\nx = torch.arange(16, device='cuda', dtype=torch.int64)\nprint(json.dumps({'value': int(x.sum().item())}))\n",
+                "use_gpu": True, "timeout_s": 180, "sanitizer": mode,
+            }, context=context)
+            if (result.get("exit_code") != 0
+                    or result.get("json_result") != {"value": 120}
+                    or not result.get("sanitizer", {}).get("completed")
+                    or result.get("sanitizer", {}).get("error_count") != 0):
+                raise RuntimeError(f"Sanitizer preflight failed: {mode}: {result}")
+            else:
+                pass
+            diagnostics[mode] = result
     return {"fireworks_key_present": True, "cases": checked,
-            "runtime": runtime_fingerprint(capture_gpu=True), "model_calls": 0}
+            "runtime": runtime_fingerprint(capture_gpu=True), "model_calls": 0,
+            "sanitizer_version": version.stdout + version.stderr,
+            "sanitizer_preflight": diagnostics}
 
 
 @app.function(**worker_options(image))

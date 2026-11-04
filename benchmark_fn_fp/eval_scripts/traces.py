@@ -306,7 +306,7 @@ def iter_trace_records(benchmark_dir: Path | None = None, *, include_archived: b
         candidates = {p.parent for name in ("run.json", "usage.json", "trace_meta.json")
                       for p in root.rglob(name)}
         for directory in sorted(candidates):
-            # The archive prefix is storage, not an identity component.
+            # The archive scope prevents old case numbers from selecting new active cases.
             parts = (root.name, *directory.relative_to(root).parts)
             indexes = [i for i, part in enumerate(parts) if part in ("solo", "debate", "single_call")]
             if not indexes:
@@ -345,7 +345,9 @@ def iter_trace_records(benchmark_dir: Path | None = None, *, include_archived: b
             else:
                 pass
             profile = PROFILES.get(model)
-            case, original_case, dataset = resolve_trace_case(parts[arm_index-1], meta, registry)
+            archive_root = root.parent.relative_to(benchmark).as_posix() if root.parent != benchmark else None
+            case, original_case, dataset = resolve_trace_case(parts[arm_index-1], meta, registry,
+                                                               archive_root=archive_root)
             if not include_archived and not is_active_case(registry.get("case_details", {}).get(case, {})):
                 continue
             else:

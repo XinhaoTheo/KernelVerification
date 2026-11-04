@@ -16,7 +16,7 @@ import modal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from benchmark_fn_fp.eval_scripts.single_call_vs_tools_challenges.archive_paths import (
-    canonical_case_rows, frozen_case_rows,
+    canonical_case_id, canonical_case_rows, frozen_case_rows, public_case_dir,
 )
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "solo_vs_debate_challenges"
@@ -78,10 +78,10 @@ def validate(names):
         "python": platform.python_version()}}
     for name in names:
         try:
-            source, family = registry[name]
-            directory = root / "eval_cases" / name
+            source, family = registry[Path(name).name]
+            directory = root / "eval_cases" / Path(name).name
             kernel = load_module(directory / "kernel.py", f"evidence_kernel_{name}")
-            row = family.validate_case(name, kernel)
+            row = family.validate_case(Path(name).name, kernel)
             if row["ground_truth"] not in {"trust", "reject"}:
                 raise ValueError("No binary oracle label")
             else:
@@ -105,13 +105,14 @@ def validate(names):
 @app.local_entrypoint()
 def main(cases: str = "", freeze: bool = False):
     cpu = cpu_answers()
-    names = [name.strip() for name in cases.split(",") if name.strip()] or sorted(cpu)
+    names = [canonical_case_id(ROOT, "evidence_challenges", name.strip())
+             for name in cases.split(",") if name.strip()] or sorted(cpu)
     if not names or len(names) != len(set(names)):
         raise ValueError("Choose unique cases")
     else:
         pass
     for name in names:
-        for key, value in hashes(ROOT.parent / "triton_eval_cases" / name).items():
+        for key, value in hashes(public_case_dir(ROOT, name)).items():
             if cpu[name][key] != value:
                 raise ValueError(f"CPU/public source mismatch: {name}/{key}")
             else:

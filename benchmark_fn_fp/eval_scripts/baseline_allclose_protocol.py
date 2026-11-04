@@ -64,6 +64,11 @@ def comparison_profile(detail: dict) -> dict:
         return {"operation": cohort, "kind": "allclose", "atol": atol, "rtol": rtol}
     else:
         pass
+    if cohort == "memory":
+        return {"operation": "integer_prefix_sum", "kind": "exact", "atol": 0, "rtol": 0,
+                "scope": "numerical_outputs_only"}
+    else:
+        pass
     if cohort in {"fastdiv", "butterfly", "packed_argmax", "ntt", "crc", "requant_compose", "affine_scan", "winograd", "aes"}:
         return {"operation": cohort, "kind": "exact", "atol": 0, "rtol": 0}
     else:

@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,8 @@ from .registry import ToolContext
 
 _DEFAULT_TIMEOUT_S = 60
 _MAX_TIMEOUT_S = 600
+_SANITIZER_MODES = ("none", "memcheck", "initcheck")
+_SANITIZER_FINDINGS_EXIT_CODE = 86
 _CLAIM_PROBE_SUPPORTS = [
     ClaimStatus.CONFIRMED.value,
     ClaimStatus.REBUTTED.value,
@@ -167,6 +170,7 @@ def run_python_probe_schema() -> dict:
             "code": {"type": "string"},
             "timeout_s": {"type": ["integer", "null"], "minimum": 1, "maximum": _MAX_TIMEOUT_S},
             "use_gpu": {"type": ["boolean", "null"], "default": True},
+            "sanitizer": sanitizer_schema(),
         },
         "additionalProperties": False,
     }
@@ -182,6 +186,7 @@ def run_claim_probe_schema() -> dict:
             "expected_signal": {"type": ["string", "null"]},
             "timeout_s": {"type": ["integer", "null"], "minimum": 1, "maximum": _MAX_TIMEOUT_S},
             "use_gpu": {"type": ["boolean", "null"], "default": True},
+            "sanitizer": sanitizer_schema(),
         },
         "additionalProperties": False,
     }
@@ -199,6 +204,13 @@ def finalize_probe_evidence_schema() -> dict:
             "data": {"type": ["object", "null"]},
         },
         "additionalProperties": False,
+    }
+
+
+def sanitizer_schema() -> dict:
+    return {
+        "type": "string", "enum": list(_SANITIZER_MODES), "default": "none",
+        "description": "Optional Compute Sanitizer diagnostic: memcheck checks device memory accesses; initcheck checks uninitialized device memory reads. Requires use_gpu=true. Findings require interpretation and attribution; a clean diagnostic does not establish kernel correctness.",
     }
 
 
@@ -242,7 +254,7 @@ def reject_reprobe_of_unconsumed_success(context: ToolContext, claim_id: str) ->
             continue
         else:
             pass
-        if output.get("exit_code") != 0 or output.get("timed_out"):
+        if not probe_completed(output):
             return  # last probe for this claim failed; a rewrite is the point
         else:
             pass
@@ -341,6 +353,24 @@ def execute_python_probe(context: ToolContext, args: dict) -> dict:
     else:
         pass
     use_gpu = bool(args.get("use_gpu", True))
+    sanitizer_mode = args.get("sanitizer", "none")
+    if sanitizer_mode not in _SANITIZER_MODES:
+        raise ValueError(f"sanitizer must be one of: {', '.join(_SANITIZER_MODES)}")
+    else:
+        pass
+    sanitizer_executable = None
+    if sanitizer_mode != "none":
+        if not use_gpu:
+            raise ValueError("sanitizer requires use_gpu=true")
+        else:
+            pass
+        sanitizer_executable = shutil.which("compute-sanitizer")
+        if sanitizer_executable is None:
+            raise FileNotFoundError("compute-sanitizer is not available on PATH; the requested diagnostic was not run")
+        else:
+            sanitizer_executable = str(Path(sanitizer_executable).resolve())
+    else:
+        pass
 
     event_id = context.current_tool_event_id or f"t{len(context.state.tool_events) + 1}"
     run_dir = resolve_run_dir(context)
@@ -356,7 +386,20 @@ def execute_python_probe(context: ToolContext, args: dict) -> dict:
 
     cwd = probe_cwd(context, run_dir)
     env = probe_env(context, cwd=cwd, use_gpu=use_gpu)
-    argv, sandbox_meta = build_sandboxed_argv([sys.executable, str(probe_path)], timeout_s=timeout_s)
+    command = [sys.executable, str(probe_path)]
+    sanitizer_dir = probes_dir / f"{event_id}_sanitizer"
+    if sanitizer_executable is not None:
+        # A fresh directory prevents old diagnostics from being counted in a new probe.
+        sanitizer_dir.mkdir(exist_ok=False)
+        log_pattern = str(sanitizer_dir).replace("%", "%%") + "/compute_%p.log"
+        command = [sanitizer_executable, "--tool", sanitizer_mode,
+                   "--error-exitcode", str(_SANITIZER_FINDINGS_EXIT_CODE),
+                   "--target-processes", "all", "--log-file", log_pattern, *command]
+        # Cached allocations can hide uninitialized reads from the checker.
+        env["PYTORCH_NO_CUDA_MEMORY_CACHING"] = "1"
+    else:
+        pass
+    argv, sandbox_meta = build_sandboxed_argv(command, timeout_s=timeout_s)
 
     started = time.monotonic()
     timed_out = False
@@ -402,6 +445,16 @@ def execute_python_probe(context: ToolContext, args: dict) -> dict:
     else:
         pass
 
+    sanitizer = {"mode": "none", "status": "disabled", "completed": False}
+    if sanitizer_mode != "none":
+        sanitizer, diagnostic_artifacts = collect_sanitizer_result(
+            mode=sanitizer_mode, command=command, log_dir=sanitizer_dir,
+            run_dir=run_dir, exit_code=exit_code, timed_out=timed_out,
+        )
+        artifacts.extend(diagnostic_artifacts)
+    else:
+        pass
+
     return {
         "event_id": event_id,
         "exit_code": exit_code,
@@ -416,7 +469,64 @@ def execute_python_probe(context: ToolContext, args: dict) -> dict:
         "json_parse_error": json_parse_error,
         "artifacts": artifacts,
         "sandbox": sandbox_meta,
+        "sanitizer": sanitizer,
     }
+
+
+def collect_sanitizer_result(
+    *, mode: str, command: list[str], log_dir: Path, run_dir: Path,
+    exit_code: int | None, timed_out: bool,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    logs = []
+    artifacts = []
+    summary_counts = []
+    unprinted_counts = []
+    for path in sorted(log_dir.glob("compute_*.log")):
+        content = path.read_text(encoding="utf-8", errors="replace")
+        logs.append({"path": path.relative_to(run_dir).as_posix(), "content": content})
+        summary_counts.extend(int(count) for count in re.findall(
+            r"ERROR SUMMARY:\s*(\d+)\s+errors?\b(?!\s+were not printed)", content,
+        ))
+        unprinted_counts.extend(int(count) for count in re.findall(
+            r"ERROR SUMMARY:\s*(\d+)\s+errors?\s+were not printed\b", content,
+        ))
+        artifacts.append(artifact_ref(run_dir, path, "other", f"Raw Compute Sanitizer {mode} log."))
+    error_count = sum(summary_counts) if summary_counts else None
+    has_findings = error_count > 0 if error_count is not None else None
+    completed = not timed_out and bool(summary_counts) and (
+        (exit_code == 0 and has_findings is False)
+        or (exit_code == _SANITIZER_FINDINGS_EXIT_CODE and has_findings is True)
+    )
+    if timed_out:
+        status = "timed_out"
+    elif completed:
+        status = "completed_with_findings" if has_findings else "completed_no_findings"
+    elif exit_code == 0:
+        status = "incomplete"
+    else:
+        status = "failed"
+    return {
+        "mode": mode, "status": status, "completed": completed,
+        "error_count": error_count, "summary_counts": summary_counts,
+        "unprinted_error_counts": unprinted_counts,
+        "unprinted_error_count": sum(unprinted_counts),
+        "has_findings": has_findings, "logs": logs, "command": command,
+        "error_exitcode": _SANITIZER_FINDINGS_EXIT_CODE,
+        "environment_overrides": {"PYTORCH_NO_CUDA_MEMORY_CACHING": "1"},
+        "interpretation": "Findings require input legality and kernel attribution. No findings cover only the selected checker and executed probe, not full kernel correctness.",
+    }, artifacts
+
+
+def probe_completed(result: dict[str, Any]) -> bool:
+    if result.get("timed_out"):
+        return False
+    else:
+        pass
+    sanitizer = result.get("sanitizer") or {}
+    if sanitizer.get("mode", "none") != "none":
+        return sanitizer.get("completed") is True
+    else:
+        return result.get("exit_code") == 0
 
 
 def kill_process_group(proc: subprocess.Popen) -> None:
@@ -515,6 +625,15 @@ def draft_summary(result: dict[str, Any]) -> str:
         return "Probe timed out and needs Experimenter interpretation."
     else:
         pass
+    sanitizer = result.get("sanitizer") or {}
+    if sanitizer.get("mode", "none") != "none":
+        return (
+            f"Compute Sanitizer {sanitizer['mode']}: {sanitizer['status']}; "
+            f"reported error count={sanitizer.get('error_count')}. "
+            "The diagnostic requires interpretation and does not decide the claim."
+        )
+    else:
+        pass
     if result.get("json_result") is not None:
         return "Probe produced a JSON result that needs Experimenter interpretation."
     else:
@@ -538,6 +657,7 @@ def probe_evidence_data(result: dict[str, Any], expected_signal: str | None) -> 
         "json_result": result.get("json_result"),
         "json_parse_error": result.get("json_parse_error"),
         "artifacts": result.get("artifacts", []),
+        "sanitizer": result.get("sanitizer", {"mode": "none", "status": "disabled", "completed": False}),
     }
 
 

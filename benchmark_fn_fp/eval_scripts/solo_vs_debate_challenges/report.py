@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "solo_vs_debate_challenges"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from single_call_vs_tools_challenges.archive_paths import benchmark_root, trace_link
+from single_call_vs_tools_challenges.archive_paths import benchmark_root, canonical_case_id, public_case_dir, trace_link
 from case_registry import load_registry, remap_validation_cases
 from summarize_traces import build_report
 from generated_results import compact_results, replace_results
@@ -174,6 +174,7 @@ def pilot_gate(rows, *, cases=CASES, trials=TRIALS):
 
 
 def derive(*, cases=CASES, trials=TRIALS):
+    cases = tuple(canonical_case_id(ROOT, "evidence_challenges", case) for case in cases)
     benchmark = benchmark_root(ROOT)
     frozen = {case: row for case, row in remap_validation_cases(
         read(ROOT / "private_data" / "validation_gpu.json")["cases"],
@@ -181,7 +182,7 @@ def derive(*, cases=CASES, trials=TRIALS):
               if case in cases}
     for case, label in frozen.items():
         for kind, filename in (("kernel", "kernel.py"), ("problem", "problem.txt")):
-            actual = hashlib.sha256((ROOT.parent / "triton_eval_cases" / case / filename).read_bytes()).hexdigest()
+            actual = hashlib.sha256((public_case_dir(ROOT, case) / filename).read_bytes()).hexdigest()
             if label[f"{kind}_sha256"] != actual:
                 raise ValueError(f"Frozen source changed: {case}/{kind}")
             else:

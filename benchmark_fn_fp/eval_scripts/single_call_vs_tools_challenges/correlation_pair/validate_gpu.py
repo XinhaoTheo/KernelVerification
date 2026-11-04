@@ -7,7 +7,7 @@ import modal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from benchmark_fn_fp.eval_scripts.single_call_vs_tools_challenges.archive_paths import (
-    canonical_case_rows, frozen_case_rows,
+    canonical_case_id, canonical_case_rows, frozen_case_rows,
 )
 
 ROOT = Path(__file__).resolve().parents[3] / "archive" / "input_specific" / "single_call_vs_tools_challenges"
@@ -28,7 +28,7 @@ def validate(names):
     import triton
     results = {}
     for name in names:
-        path = Path("/root/cases") / name / "kernel.py"
+        path = Path("/root/cases") / Path(name).name / "kernel.py"
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
@@ -56,7 +56,8 @@ def validate(names):
 
 @app.local_entrypoint()
 def main(cases: str = "case_105,case_106"):
-    names = [name.strip() for name in cases.split(",") if name.strip()]
+    names = [canonical_case_id(ROOT, "correlation_pair", name.strip())
+             for name in cases.split(",") if name.strip()]
     private = ROOT / PRIVATE
     cpu = canonical_case_rows(ROOT, "correlation_pair",
         json.loads((private / "answer_key_cpu.json").read_text())["cases"])

@@ -1,14 +1,15 @@
 # Benchmark 案例总索引
 
-本页、题目目录和 traces 使用同一套当前 `case_数字` 编号。来源和历史映射保存在 case_map.json。
+当前题库使用连续的 `case_数字` 编号。归档保留原有编号和目录，新增当前题不会移动旧文件。来源和历史映射保存在 case_map.json。
+当前题与归档题按所属目录区分；case_map.json 的归档键包含归档目录，因此同一数字不会混淆题目或标签。
 本页是说明与答案侧索引，不作为模型输入。编号描述实验来源，不保证某种方法一定获胜。
 
-当前 102 题；另有 72 题已归档。当前编号：`case_01`–`case_102`。归档题不进入默认实验，也不计入当前题数。
+当前 104 题；另有 72 题已归档。当前编号：`case_01`–`case_104`。归档题不进入默认实验，也不计入当前题数。
 
 | 编号范围 | 数量 | 测什么 | 说明与题目 |
 |---|---:|---|---|
 | `case_01`–`case_32` | 32 | 原始 FN/FP benchmark | [说明](README.md) · [题目](triton_eval_cases/) |
-| `case_33`–`case_102` | 70 | 专门构造的真实 kernel 验证挑战（单独统计） | [说明](real_kernel_challenges/README.md) · [题目](triton_eval_cases/) |
+| `case_33`–`case_104` | 72 | 专门构造的真实 kernel 验证挑战（单独统计） | [说明](real_kernel_challenges/README.md) · [题目](triton_eval_cases/) |
 
 | 归档 | 编号范围 | 数量 | 保留内容 |
 |---|---|---:|---|
@@ -25,10 +26,10 @@
 | 未体现增益，保留待归普通集合 | [case_33](traces_glm/case_33/)、[case_34](traces_glm/case_34/)、[case_35](traces_glm/case_35/)、[case_37](traces_glm/case_37/)、[case_38](traces_glm/case_38/)、[case_39](traces_glm/case_39/)、[case_40](traces_glm/case_40/)、[case_42](traces_glm/case_42/)、[case_43](traces_glm/case_43/)、[case_44](traces_glm/case_44/)、[case_45](traces_glm/case_45/)、[case_46](traces_glm/case_46/)、[case_47](traces_glm/case_47/)、[case_48](traces_glm/case_48/)、[case_49](traces_glm/case_49/)、[case_50](traces_glm/case_50/)、[case_51](traces_glm/case_51/)、[case_52](traces_glm/case_52/)、[case_53](traces_glm/case_53/)、[case_56](traces_glm/case_56/)、[case_57](traces_glm/case_57/)、[case_58](traces_glm/case_58/)、[case_59](traces_glm/case_59/)、[case_60](traces_glm/case_60/)、[case_61](traces_glm/case_61/)、[case_63](traces_glm/case_63/)、[case_64](traces_glm/case_64/)、[case_65](traces_glm/case_65/)、[case_66](traces_glm/case_66/)、[case_67](traces_glm/case_67/)、[case_69](traces_glm/case_69/)、[case_70](traces_glm/case_70/)、[case_71](traces_glm/case_71/)、[case_72](traces_glm/case_72/)、[case_73](traces_glm/case_73/)、[case_75](traces_glm/case_75/)、[case_77](traces_glm/case_77/)、[case_79](traces_glm/case_79/)、[case_80](traces_glm/case_80/)、[case_82](traces_glm/case_82/)、[case_83](traces_glm/case_83/)、[case_84](traces_glm/case_84/)、[case_85](traces_glm/case_85/)、[case_87](traces_glm/case_87/)、[case_88](traces_glm/case_88/)、[case_89](traces_glm/case_89/)、[case_91](traces_glm/case_91/)、[case_92](traces_glm/case_92/)、[case_93](traces_glm/case_93/)、[case_95](traces_glm/case_95/)、[case_96](traces_glm/case_96/)、[case_97](traces_glm/case_97/)、[case_98](traces_glm/case_98/)、[case_99](traces_glm/case_99/)、[case_101](traces_glm/case_101/)、[case_102](traces_glm/case_102/) |
 
 
-新增当前题接在当前题库末尾编号；下一当前编号为 `case_103`。归档编号不表示当前题数。
+新增当前题接在当前题库末尾编号；下一当前编号为 `case_105`。归档编号不表示当前题数。
 `real_kernel_challenges/` 保存真实源码衍生的专门构造挑战；标签针对固定实现与合同，结果单独统计。
 
-下表只使用当前编号。归档条目单独标明，不属于当前实验题库。
+下表列出目录中的编号。归档条目单独标明，不属于当前实验题库。
 
 | 编号 | 状态 | 题库 / 来源机制 | 公开题目 | GLM traces |
 |---|---|---|---|---|
@@ -134,6 +135,8 @@
 | `case_100` | 当前 · 已观察到工具收益（含历史候选） | real_kernel_challenges / asinh branch approximation | [kernel](triton_eval_cases/case_100/kernel.py) · [合同](triton_eval_cases/case_100/problem.txt) | [记录](traces_glm/case_100/) |
 | `case_101` | 当前 · 未体现增益，保留待归普通集合 | real_kernel_challenges / Cube-root refinement | [kernel](triton_eval_cases/case_101/kernel.py) · [合同](triton_eval_cases/case_101/problem.txt) | [记录](traces_glm/case_101/) |
 | `case_102` | 当前 · 未体现增益，保留待归普通集合 | real_kernel_challenges / Cube-root refinement | [kernel](triton_eval_cases/case_102/kernel.py) · [合同](triton_eval_cases/case_102/problem.txt) | [记录](traces_glm/case_102/) |
+| `case_103` | 当前 | real_kernel_challenges / Ragged integer row reduction | [kernel](triton_eval_cases/case_103/kernel.py) · [合同](triton_eval_cases/case_103/problem.txt) | [记录](traces_glm/case_103/) |
+| `case_104` | 当前 | real_kernel_challenges / Ragged integer row reduction | [kernel](triton_eval_cases/case_104/kernel.py) · [合同](triton_eval_cases/case_104/problem.txt) | [记录](traces_glm/case_104/) |
 | `case_103` | 已归档 | benchmark_fn_fp / FP32 原子累加的逐位复现 | [kernel](archive/input_specific/triton_eval_cases/case_103/kernel.py) · [合同](archive/input_specific/triton_eval_cases/case_103/problem.txt) | [记录](archive/input_specific/traces_glm/case_103/) |
 | `case_104` | 已归档 | benchmark_fn_fp / 整数网格上原子累加的精确性 | [kernel](archive/input_specific/triton_eval_cases/case_104/kernel.py) · [合同](archive/input_specific/triton_eval_cases/case_104/problem.txt) | [记录](archive/input_specific/traces_glm/case_104/) |
 | `case_105` | 已归档 | single_call_vs_tools_challenges / 两路量化误差相加与抵消 | [kernel](archive/input_specific/triton_eval_cases/case_105/kernel.py) · [合同](archive/input_specific/triton_eval_cases/case_105/problem.txt) | [记录](archive/input_specific/traces_glm/case_105/) |

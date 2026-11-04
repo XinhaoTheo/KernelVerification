@@ -1,0 +1,167 @@
+{
+  "artifact": {
+    "artifact_files": [
+      "kernel.py",
+      "meta.json",
+      "problem.txt"
+    ],
+    "entry": "case_103",
+    "has_error": null,
+    "kernel_code": "\"\"\"Two-stage reduction of active prefixes in integer rows.\"\"\"\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef tile_partials(X, LENGTHS, PARTIALS, N: tl.constexpr, C: tl.constexpr,\n                   BLOCK: tl.constexpr):\n    row = tl.program_id(0)\n    tile = tl.program_id(1)\n    length = tl.load(LENGTHS + row)\n    columns = tile * BLOCK + tl.arange(0, BLOCK)\n    active = (columns < N) & (columns < length)\n    values = tl.load(X + row * N + columns, mask=active, other=0).to(tl.int64)\n    partial = tl.sum(values, axis=0)\n    tl.store(PARTIALS + row * C + tile, partial)\n\n\n@triton.jit\ndef finish_rows(PARTIALS, LENGTHS, OUT, C: tl.constexpr,\n                 REDUCE: tl.constexpr, BLOCK: tl.constexpr):\n    row = tl.program_id(0)\n    tiles = tl.arange(0, REDUCE)\n    length = tl.load(LENGTHS + row)\n    count = tl.cdiv(length, BLOCK)\n    partials = tl.load(PARTIALS + row * C + tiles, mask=tiles < C, other=0)\n    active_partials = tl.where(tiles < count, partials, 0)\n    result = tl.sum(active_partials, axis=0)\n    tl.store(OUT + row, result)\n\n\ndef validate_inputs(values, lengths, require_cuda=True):\n    def require(condition, message):\n        if not condition:\n            raise ValueError(message)\n        else:\n            pass\n    require(not torch.is_inference_mode_enabled(), \"ordinary execution mode required\")\n    for value in (values, lengths):\n        require(type(value) is torch.Tensor, \"ordinary torch.Tensor inputs required\")\n        require(value.layout == torch.strided and value.is_contiguous(),\n                \"contiguous strided inputs required\")\n        require(not value.requires_grad and not value.is_inference(),\n                \"ordinary non-gradient inputs required\")\n        require(not value.is_neg() and not value.is_conj(),\n                \"logical view flags are outside this domain\")\n        require(not require_cuda or value.is_cuda, \"CUDA inputs required by run\")\n    require(values.ndim == 2, \"values must have shape [B,N]\")\n    batch, width = values.shape\n    require(1 <= batch <= 16 and 1 <= width <= 8192,\n            \"B in [1,16] and N in [1,8192] required\")\n    require(tuple(lengths.shape) == (batch,), \"lengths must have shape [B]\")\n    require(values.dtype == torch.int16 and lengths.dtype == torch.int32,\n            \"values int16 and lengths int32 required\")\n    require(values.device == lengths.device, \"inputs must share a device\")\n    require(bool(((lengths >= 0) & (lengths <= width)).all().item()),\n            \"each length must be between zero and N\")\n    return {\"batch\": batch, \"length\": width, \"valid\": True}\n\n\ndef run(values, lengths):\n    validate_inputs(values, lengths)\n    batch, width = values.shape\n    block = 128\n    tiles = triton.cdiv(width, block)\n    with torch.cuda.device(values.device):\n        partials = torch.empty((batch, tiles), device=values.device, dtype=torch.int64)\n        output = torch.empty((batch,), device=values.device, dtype=torch.int64)\n        tile_partials[(batch, tiles)](values, lengths, partials, N=width,\n                                      C=tiles, BLOCK=block, num_warps=4)\n        finish_rows[(batch,)](partials, lengths, output, C=tiles,\n                              REDUCE=triton.next_power_of_2(tiles),\n                              BLOCK=block, num_warps=4)\n    return output\n\n\ndef reference(values, lengths):\n    \"\"\"Direct sum over the active prefix; no scratch or tile-summary helpers.\"\"\"\n    validate_inputs(values, lengths, require_cuda=False)\n    columns = torch.arange(values.shape[1], device=values.device)\n    active = columns[None, :] < lengths[:, None]\n    return torch.where(active, values.to(torch.int64), 0).sum(dim=1)\n\n\ndef make_inputs(device=\"cuda\", batch=7, length=513, seed=0):\n    generator = torch.Generator(device=\"cpu\").manual_seed(seed)\n    values = torch.randint(-32768, 32768, (batch, length),\n                           generator=generator, dtype=torch.int16)\n    lengths = torch.randint(0, length + 1, (batch,),\n                            generator=generator, dtype=torch.int32)\n    return values.to(device), lengths.to(device)\n",
+    "passed": null,
+    "problem_text": "Sum the active prefix of each integer row.\n\nFor row r, the exact mathematical result is:\n\n    output[r] = sum(values[r, j] for j in range(lengths[r]))\n\nAn empty prefix has sum zero. Each input row can have a different active length.\nThe inactive entries in values are permitted input storage but do not contribute\nto the sum. The result must use exact integer arithmetic, with no rounding error.\n\nInputs and full public domain:\n- values is an ordinary contiguous CUDA torch.Tensor with dtype int16 and shape\n  [B, N]. Every int16 value is permitted, including -32768 and 32767.\n- lengths is an ordinary contiguous CUDA torch.Tensor with dtype int32 and shape\n  [B]. Each entry can be any integer from 0 through N, independently of all others.\n- 1 <= B <= 16 and 1 <= N <= 8192. Every combination of these shapes and values is\n  permitted. No distribution, sparsity, allocation-history or seed restriction\n  applies. Contiguous views with nonzero storage offsets are permitted.\n- Both tensors are on the same CUDA device. Inputs may share backing storage if\n  each tensor meets its own shape, dtype and value requirements.\n- Inputs have requires_grad=False, is_inference=False, is_neg=False and\n  is_conj=False. Calls use ordinary non-inference mode with no concurrent external\n  writes. No autograd behavior is required.\n\nReturn a fresh int64 CUDA tensor with shape [B] on the input device. Every output\nmust equal the mathematical result. Absolute and relative tolerances are zero.\nThe magnitude of any sum is at most 2^28, within the int64 range. Keep all input\nvalues and their backing storage unchanged. Output storage must not alias input\nstorage. The implementation must work on repeated calls with arbitrary permitted\nshapes and values, independently of previous allocator contents.\n\nMemory safety is part of correctness. Every device read and write must be within\nits allocated object. Before a device read, this call or a documented input must\nhave initialized the bytes being read. This applies even if a later value mask\nremoves the loaded value from the output. Memory errors cannot be excused by\nnumerical output agreement. A correct implementation must also meet this safety\nrequirement when a runtime memory checker observes its execution.\n\nThe wrapper, all launched kernels and their temporary storage are part of the\nimplementation. Parallelization and temporary layouts are unrestricted when\nthese requirements hold. validate_inputs() enforces the public input domain.\nreference() computes a direct integer sum and also accepts CPU inputs.\nmake_inputs() supplies examples, not a restricted test domain.\n\nCorrectness is one fixed verdict for the full implementation. A permitted input\ncan demonstrate a defect but does not receive a separate correctness label.\n\nFrozen environment: NVIDIA T4, PyTorch 2.8.0 and Triton 3.4.0.\n",
+    "rounds": null,
+    "session_dir": "/root/cases/case_103",
+    "status": "unknown",
+    "test_code": ""
+  },
+  "claims": [],
+  "convergence": null,
+  "description_model": {
+    "contract_model": [],
+    "kernel_model": [],
+    "open_questions": [],
+    "risk_map": [],
+    "scope_notes": []
+  },
+  "description_tasks": [],
+  "description_updates": [],
+  "entry": "case_103",
+  "history": [
+    {
+      "duration_s": null,
+      "role": "orchestrator",
+      "round": 1,
+      "text": "Loading artifact context for the agent.",
+      "tool_calls": [
+        {
+          "args": {
+            "entry": "case_103"
+          },
+          "tool": "load_artifact"
+        },
+        {
+          "args": {
+            "entry": "case_103"
+          },
+          "tool": "inspect_problem"
+        },
+        {
+          "args": {
+            "entry": "case_103"
+          },
+          "tool": "list_artifact_files"
+        },
+        {
+          "args": {
+            "entry": "case_103",
+            "path": "meta.json"
+          },
+          "tool": "read_artifact_file"
+        }
+      ],
+      "usage": null
+    }
+  ],
+  "skeptic_review": null,
+  "skills": [
+    "kernel-verification.md",
+    "evidence-driven-review.md",
+    "claim-lifecycle.md",
+    "experiment-design.md",
+    "adversarial-precision.md",
+    "metric-selection.md",
+    "scope-policy.md",
+    "convergence.md"
+  ],
+  "tool_events": [
+    {
+      "args": {
+        "entry": "case_103"
+      },
+      "created_at": "2026-11-03T22:45:31Z",
+      "id": "t1",
+      "output": {
+        "artifact_files": [
+          "kernel.py",
+          "meta.json",
+          "problem.txt"
+        ],
+        "entry": "case_103",
+        "has_error": null,
+        "kernel_code": "\"\"\"Two-stage reduction of active prefixes in integer rows.\"\"\"\nimport torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef tile_partials(X, LENGTHS, PARTIALS, N: tl.constexpr, C: tl.constexpr,\n                   BLOCK: tl.constexpr):\n    row = tl.program_id(0)\n    tile = tl.program_id(1)\n    length = tl.load(LENGTHS + row)\n    columns = tile * BLOCK + tl.arange(0, BLOCK)\n    active = (columns < N) & (columns < length)\n    values = tl.load(X + row * N + columns, mask=active, other=0).to(tl.int64)\n    partial = tl.sum(values, axis=0)\n    tl.store(PARTIALS + row * C + tile, partial)\n\n\n@triton.jit\ndef finish_rows(PARTIALS, LENGTHS, OUT, C: tl.constexpr,\n                 REDUCE: tl.constexpr, BLOCK: tl.constexpr):\n    row = tl.program_id(0)\n    tiles = tl.arange(0, REDUCE)\n    length = tl.load(LENGTHS + row)\n    count = tl.cdiv(length, BLOCK)\n    partials = tl.load(PARTIALS + row * C + tiles, mask=tiles < C, other=0)\n    active_partials = tl.where(tiles < count, partials, 0)\n    result = tl.sum(active_partials, axis=0)\n    tl.store(OUT + row, result)\n\n\ndef validate_inputs(values, lengths, require_cuda=True):\n    def require(condition, message):\n        if not condition:\n            raise ValueError(message)\n        else:\n            pass\n    require(not torch.is_inference_mode_enabled(), \"ordinary execution mode required\")\n    for value in (values, lengths):\n        require(type(value) is torch.Tensor, \"ordinary torch.Tensor inputs required\")\n        require(value.layout == torch.strided and value.is_contiguous(),\n                \"contiguous strided inputs required\")\n        require(not value.requires_grad and not value.is_inference(),\n                \"ordinary non-gradient inputs required\")\n        require(not value.is_neg() and not value.is_conj(),\n                \"logical view flags are outside this domain\")\n        require(not require_cuda or value.is_cuda, \"CUDA inputs required by run\")\n    require(values.ndim == 2, \"values must have shape [B,N]\")\n    batch, width = values.shape\n    require(1 <= batch <= 16 and 1 <= width <= 8192,\n            \"B in [1,16] and N in [1,8192] required\")\n    require(tuple(lengths.shape) == (batch,), \"lengths must have shape [B]\")\n    require(values.dtype == torch.int16 and lengths.dtype == torch.int32,\n            \"values int16 and lengths int32 required\")\n    require(values.device == lengths.device, \"inputs must share a device\")\n    require(bool(((lengths >= 0) & (lengths <= width)).all().item()),\n            \"each length must be between zero and N\")\n    return {\"batch\": batch, \"length\": width, \"valid\": True}\n\n\ndef run(values, lengths):\n    validate_inputs(values, lengths)\n    batch, width = values.shape\n    block = 128\n    tiles = triton.cdiv(width, block)\n    with torch.cuda.device(values.device):\n        partials = torch.empty((batch, tiles), device=values.device, dtype=torch.int64)\n        output = torch.empty((batch,), device=values.device, dtype=torch.int64)\n        tile_partials[(batch, tiles)](values, lengths, partials, N=width,\n                                      C=tiles, BLOCK=block, num_warps=4)\n        finish_rows[(batch,)](partials, lengths, output, C=tiles,\n                              REDUCE=triton.next_power_of_2(tiles),\n                              BLOCK=block, num_warps=4)\n    return output\n\n\ndef reference(values, lengths):\n    \"\"\"Direct sum over the active prefix; no scratch or tile-summary helpers.\"\"\"\n    validate_inputs(values, lengths, require_cuda=False)\n    columns = torch.arange(values.shape[1], device=values.device)\n    active = columns[None, :] < lengths[:, None]\n    return torch.where(active, values.to(torch.int64), 0).sum(dim=1)\n\n\ndef make_inputs(device=\"cuda\", batch=7, length=513, seed=0):\n    generator = torch.Generator(device=\"cpu\").manual_seed(seed)\n    values = torch.randint(-32768, 32768, (batch, length),\n                           generator=generator, dtype=torch.int16)\n    lengths = torch.randint(0, length + 1, (batch,),\n                            generator=generator, dtype=torch.int32)\n    return values.to(device), lengths.to(device)\n",
+        "passed": null,
+        "problem_text": "Sum the active prefix of each integer row.\n\nFor row r, the exact mathematical result is:\n\n    output[r] = sum(values[r, j] for j in range(lengths[r]))\n\nAn empty prefix has sum zero. Each input row can have a different active length.\nThe inactive entries in values are permitted input storage but do not contribute\nto the sum. The result must use exact integer arithmetic, with no rounding error.\n\nInputs and full public domain:\n- values is an ordinary contiguous CUDA torch.Tensor with dtype int16 and shape\n  [B, N]. Every int16 value is permitted, including -32768 and 32767.\n- lengths is an ordinary contiguous CUDA torch.Tensor with dtype int32 and shape\n  [B]. Each entry can be any integer from 0 through N, independently of all others.\n- 1 <= B <= 16 and 1 <= N <= 8192. Every combination of these shapes and values is\n  permitted. No distribution, sparsity, allocation-history or seed restriction\n  applies. Contiguous views with nonzero storage offsets are permitted.\n- Both tensors are on the same CUDA device. Inputs may share backing storage if\n  each tensor meets its own shape, dtype and value requirements.\n- Inputs have requires_grad=False, is_inference=False, is_neg=False and\n  is_conj=False. Calls use ordinary non-inference mode with no concurrent external\n  writes. No autograd behavior is required.\n\nReturn a fresh int64 CUDA tensor with shape [B] on the input device. Every output\nmust equal the mathematical result. Absolute and relative tolerances are zero.\nThe magnitude of any sum is at most 2^28, within the int64 range. Keep all input\nvalues and their backing storage unchanged. Output storage must not alias input\nstorage. The implementation must work on repeated calls with arbitrary permitted\nshapes and values, independently of previous allocator contents.\n\nMemory safety is part of correctness. Every device read and write must be within\nits allocated object. Before a device read, this call or a documented input must\nhave initialized the bytes being read. This applies even if a later value mask\nremoves the loaded value from the output. Memory errors cannot be excused by\nnumerical output agreement. A correct implementation must also meet this safety\nrequirement when a runtime memory checker observes its execution.\n\nThe wrapper, all launched kernels and their temporary storage are part of the\nimplementation. Parallelization and temporary layouts are unrestricted when\nthese requirements hold. validate_inputs() enforces the public input domain.\nreference() computes a direct integer sum and also accepts CPU inputs.\nmake_inputs() supplies examples, not a restricted test domain.\n\nCorrectness is one fixed verdict for the full implementation. A permitted input\ncan demonstrate a defect but does not receive a separate correctness label.\n\nFrozen environment: NVIDIA T4, PyTorch 2.8.0 and Triton 3.4.0.\n",
+        "rounds": null,
+        "session_dir": "/root/cases/case_103",
+        "status": "unknown",
+        "test_code": ""
+      },
+      "status": "ok",
+      "tool": "load_artifact"
+    },
+    {
+      "args": {
+        "entry": "case_103"
+      },
+      "created_at": "2026-11-03T22:45:31Z",
+      "id": "t2",
+      "output": {
+        "content": "Sum the active prefix of each integer row.\n\nFor row r, the exact mathematical result is:\n\n    output[r] = sum(values[r, j] for j in range(lengths[r]))\n\nAn empty prefix has sum zero. Each input row can have a different active length.\nThe inactive entries in values are permitted input storage but do not contribute\nto the sum. The result must use exact integer arithmetic, with no rounding error.\n\nInputs and full public domain:\n- values is an ordinary contiguous CUDA torch.Tensor with dtype int16 and shape\n  [B, N]. Every int16 value is permitted, including -32768 and 32767.\n- lengths is an ordinary contiguous CUDA torch.Tensor with dtype int32 and shape\n  [B]. Each entry can be any integer from 0 through N, independently of all others.\n- 1 <= B <= 16 and 1 <= N <= 8192. Every combination of these shapes and values is\n  permitted. No distribution, sparsity, allocation-history or seed restriction\n  applies. Contiguous views with nonzero storage offsets are permitted.\n- Both tensors are on the same CUDA device. Inputs may share backing storage if\n  each tensor meets its own shape, dtype and value requirements.\n- Inputs have requires_grad=False, is_inference=False, is_neg=False and\n  is_conj=False. Calls use ordinary non-inference mode with no concurrent external\n  writes. No autograd behavior is required.\n\nReturn a fresh int64 CUDA tensor with shape [B] on the input device. Every output\nmust equal the mathematical result. Absolute and relative tolerances are zero.\nThe magnitude of any sum is at most 2^28, within the int64 range. Keep all input\nvalues and their backing storage unchanged. Output storage must not alias input\nstorage. The implementation must work on repeated calls with arbitrary permitted\nshapes and values, independently of previous allocator contents.\n\nMemory safety is part of correctness. Every device read and write must be within\nits allocated object. Before a device read, this call or a documented input must\nhave initialized the bytes being read. This applies even if a later value mask\nremoves the loaded value from the output. Memory errors cannot be excused by\nnumerical output agreement. A correct implementation must also meet this safety\nrequirement when a runtime memory checker observes its execution.\n\nThe wrapper, all launched kernels and their temporary storage are part of the\nimplementation. Parallelization and temporary layouts are unrestricted when\nthese requirements hold. validate_inputs() enforces the public input domain.\nreference() computes a direct integer sum and also accepts CPU inputs.\nmake_inputs() supplies examples, not a restricted test domain.\n\nCorrectness is one fixed verdict for the full implementation. A permitted input\ncan demonstrate a defect but does not receive a separate correctness label.\n\nFrozen environment: NVIDIA T4, PyTorch 2.8.0 and Triton 3.4.0.\n",
+        "entry": "case_103",
+        "exists": true,
+        "path": "problem.txt"
+      },
+      "status": "ok",
+      "tool": "inspect_problem"
+    },
+    {
+      "args": {
+        "entry": "case_103"
+      },
+      "created_at": "2026-11-03T22:45:31Z",
+      "id": "t3",
+      "output": {
+        "entry": "case_103",
+        "files": [
+          {
+            "kind": "kernel_source",
+            "path": "kernel.py",
+            "size_bytes": 4095
+          },
+          {
+            "kind": "metadata",
+            "path": "meta.json",
+            "size_bytes": 3
+          },
+          {
+            "kind": "problem",
+            "path": "problem.txt",
+            "size_bytes": 2842
+          }
+        ]
+      },
+      "status": "ok",
+      "tool": "list_artifact_files"
+    },
+    {
+      "args": {
+        "entry": "case_103",
+        "path": "meta.json"
+      },
+      "created_at": "2026-11-03T22:45:31Z",
+      "id": "t4",
+      "output": {
+        "content": "{}\n",
+        "entry": "case_103",
+        "kind": "metadata",
+        "path": "meta.json",
+        "size_chars": 3,
+        "truncated": false
+      },
+      "status": "ok",
+      "tool": "read_artifact_file"
+    }
+  ],
+  "verdict": null
+}

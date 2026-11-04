@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "single_call_vs_tools_challenges"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from single_call_vs_tools_challenges.archive_paths import benchmark_root, trace_link
+from single_call_vs_tools_challenges.archive_paths import benchmark_root, canonical_case_id, public_case_dir, trace_link
 from case_registry import load_registry, remap_validation_cases
 from summarize_traces import build_report
 from generated_results import compact_results, replace_results
@@ -61,6 +61,7 @@ def cost(rows):
 
 
 def collect_labels(root, cases=CASES):
+    cases = tuple(canonical_case_id(root, DATASET, case) for case in cases)
     registry = load_registry(benchmark_root(root))
     gpu = remap_validation_cases(
         read(root / "private_data" / "validation_gpu.json").get("cases", {}),
@@ -85,7 +86,7 @@ def collect_labels(root, cases=CASES):
         else:
             pass
         for kind in ("kernel", "problem"):
-            path = root.parent / "triton_eval_cases" / case / ("kernel.py" if kind == "kernel" else "problem.txt")
+            path = public_case_dir(root, case) / ("kernel.py" if kind == "kernel" else "problem.txt")
             key = f"{kind}_sha256"
             actual = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
             if candidate.get(key) and actual != candidate[key]:
@@ -247,6 +248,7 @@ def replication_gate(rows, labels, *, cases=CASES, low_trials=LOW_TRIALS, requir
 def derive(root=ROOT, *, cases=CASES, low_trials=LOW_TRIALS, planned=PLANNED,
            required_families=2, case_range="case_113–case_118"):
     root = Path(root)
+    cases = tuple(canonical_case_id(root, DATASET, case) for case in cases)
     labels = collect_labels(root, cases)
     benchmark = benchmark_root(root)
     records = [record for record in iter_trace_records(benchmark_dir=benchmark, include_archived=True)

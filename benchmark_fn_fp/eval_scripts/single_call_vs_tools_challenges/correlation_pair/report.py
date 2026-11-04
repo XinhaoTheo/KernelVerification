@@ -18,7 +18,7 @@ PRIVATE = Path("private_data") / "correlation_pair"
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from audit_traces import audit
 from case_registry import case_sort_key, load_registry, remap_validation_cases
-from single_call_vs_tools_challenges.archive_paths import benchmark_root, trace_link
+from single_call_vs_tools_challenges.archive_paths import benchmark_root, public_case_dir, trace_link
 from summarize_traces import build_report
 from traces import experiment_trial, iter_trace_records, trial_sort_key
 
@@ -149,7 +149,7 @@ def derive(root=ROOT):
     for case, frozen in labels["cases"].items():
         public[case] = {}
         for kind, filename in (("kernel", "kernel.py"), ("problem", "problem.txt")):
-            content = (root.parent / "triton_eval_cases" / case / filename).read_text()
+            content = (public_case_dir(root, case) / filename).read_text()
             if digest(content) != frozen[f"{kind}_sha256"]:
                 raise ValueError(f"Frozen public source changed: {case}/{filename}")
             else:

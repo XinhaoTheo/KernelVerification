@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from benchmark_fn_fp.eval_scripts.single_call_vs_tools_challenges.archive_paths import (
-    canonical_case_rows, frozen_case_id, frozen_case_rows,
+    canonical_case_rows, frozen_case_id, frozen_case_rows, public_case_dir,
 )
 
 try:
@@ -46,7 +46,7 @@ def main():
     outputs = {}
     data = {}
     for name, expected in canonical_case_rows(ROOT, "correlation_pair", key["cases"]).items():
-        path=ROOT.parent/"triton_eval_cases"/name/"kernel.py"
+        path = public_case_dir(ROOT, name) / "kernel.py"
         code=path.read_text()
         assert hashlib.sha256(code.encode()).hexdigest()==expected["kernel_sha256"]
         tree=ast.parse(code)

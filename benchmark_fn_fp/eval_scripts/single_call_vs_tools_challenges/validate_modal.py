@@ -18,7 +18,7 @@ import modal
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from benchmark_fn_fp.eval_scripts.single_call_vs_tools_challenges.archive_paths import (
-    canonical_case_rows, frozen_case_rows,
+    canonical_case_id, canonical_case_rows, frozen_case_rows, public_case_dir,
 )
 
 ROOT = Path(__file__).resolve().parents[2] / "archive" / "input_specific" / "single_call_vs_tools_challenges"
@@ -102,8 +102,8 @@ def validate(names: list[str]) -> dict:
         return [hashlib.sha256(t.detach().cpu().numpy().tobytes()).hexdigest() for t in inputs]
 
     for name in names:
-        family_name, family = registry[name]
-        source = root / "eval_cases" / name / "kernel.py"
+        family_name, family = registry[Path(name).name]
+        source = root / "eval_cases" / Path(name).name / "kernel.py"
         kernel = load_module(source, f"numerical_kernel_{name}")
         inputs = kernel.make_inputs()
         before_hashes = input_hashes(inputs)
@@ -166,7 +166,8 @@ def validate(names: list[str]) -> dict:
 @app.local_entrypoint()
 def main(cases: str = ""):
     cpu = cpu_answers(ROOT)
-    names = [name.strip() for name in cases.split(",") if name.strip()] if cases else sorted(cpu)
+    names = [canonical_case_id(ROOT, "numerical_challenges", name.strip())
+             for name in cases.split(",") if name.strip()] if cases else sorted(cpu)
     if not names or len(names) != len(set(names)):
         raise ValueError("Select at least one case, without duplicates")
     else:
@@ -175,7 +176,7 @@ def main(cases: str = ""):
     for name in names:
         expected = cpu[name]
         for kind, filename in (("kernel", "kernel.py"), ("problem", "problem.txt")):
-            actual = hashlib.sha256((ROOT.parent / "triton_eval_cases" / name / filename).read_bytes()).hexdigest()
+            actual = hashlib.sha256((public_case_dir(ROOT, name) / filename).read_bytes()).hexdigest()
             if expected[f"{kind}_sha256"] != actual:
                 raise ValueError(f"CPU source changed: {name}/{filename}")
             else:

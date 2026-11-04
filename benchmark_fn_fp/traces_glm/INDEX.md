@@ -21,14 +21,14 @@ See [案例总索引](../CASE_INDEX.md) for numeric ranges, original IDs and sou
 
 ## 全题库三组覆盖
 
-范围：case_map.json 中全部 102 个活跃案例，共 306 个 case-arm 槽位。
+范围：case_map.json 中全部 104 个活跃案例，共 312 个 case-arm 槽位。
 完成包含正确、错误和 needs_more_evidence（弃答）；截断、无最终判断、运行错误和运行中均不算完成。错误答案和有效弃答保留，不因结果不理想而补跑。
 
 | 实验组 | 已完成 | 从未运行 | 失败/未完成 | 运行中 | 未完成合计 |
 |---|---:|---:|---:|---:|---:|
-| single_call | 101 | 0 | 1 | 0 | 1 |
-| solo | 102 | 0 | 0 | 0 | 0 |
-| debate | 100 | 0 | 2 | 0 | 2 |
+| single_call | 101 | 0 | 3 | 0 | 3 |
+| solo | 102 | 0 | 2 | 0 | 2 |
+| debate | 100 | 0 | 4 | 0 | 4 |
 
 完成记录按最早的 created_at 选取；缺少日期的旧记录优先，并以迁移前路径稳定排序。不按正确性或置信度筛选；下方索引保留当前题库的全部尝试。
 本页是覆盖清单，不是统一协议的准确率对照：历史记录包含 OpenRouter 的 `z-ai/glm-5.3-flash` 与 Fireworks 的 `accounts/fireworks/models/glm-5p3`，模型、推理配置、预算和运行器版本可能不同。
@@ -138,6 +138,8 @@ See [案例总索引](../CASE_INDEX.md) for numeric ranges, original IDs and sou
 | case_100 | real_kernel_challenges | [r1](case_100/single_call/r1/transcript.md) · trust / 错误 | [r1](case_100/solo/r1/transcript.md) · reject / 正确 | [r1](case_100/debate/r1/transcript.md) · reject / 正确 |
 | case_101 | real_kernel_challenges | [r1](case_101/single_call/r1/transcript.md) · trust / 正确 | [r1](case_101/solo/r1/transcript.md) · trust / 正确 | [r1](case_101/debate/r1/transcript.md) · trust / 正确 |
 | case_102 | real_kernel_challenges | [r1](case_102/single_call/r1/transcript.md) · reject / 正确 | [r1](case_102/solo/r1/transcript.md) · reject / 正确 | [r1](case_102/debate/r1/transcript.md) · reject / 正确 |
+| case_103 | real_kernel_challenges | 失败/未完成 | 失败/未完成 | 失败/未完成 |
+| case_104 | real_kernel_challenges | 失败/未完成 | 失败/未完成 | 失败/未完成 |
 
 ## 全部历史 trials
 
@@ -591,5 +593,11 @@ See [案例总索引](../CASE_INDEX.md) for numeric ranges, original IDs and sou
 | real_kernel_challenges | case_102 | debate | r1 | accounts/fireworks/models/glm-5p3 / fireworks | completed | reject / correct | [open](case_102/debate/r1/transcript.md) |
 | real_kernel_challenges | case_102 | single_call | r1 | accounts/fireworks/models/glm-5p3 / fireworks | completed | reject / correct | [open](case_102/single_call/r1/transcript.md) |
 | real_kernel_challenges | case_102 | solo | r1 | accounts/fireworks/models/glm-5p3 / fireworks | completed | reject / correct | [open](case_102/solo/r1/transcript.md) |
+| real_kernel_challenges | case_103 | debate | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_103/debate/r1/transcript.md) |
+| real_kernel_challenges | case_103 | single_call | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_103/single_call/r1/trace_meta.json) |
+| real_kernel_challenges | case_103 | solo | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_103/solo/r1/transcript.md) |
+| real_kernel_challenges | case_104 | debate | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_104/debate/r1/transcript.md) |
+| real_kernel_challenges | case_104 | single_call | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_104/single_call/r1/trace_meta.json) |
+| real_kernel_challenges | case_104 | solo | r1 | accounts/fireworks/models/glm-5p3 / fireworks | error | None / no_verdict | [open](case_104/solo/r1/transcript.md) |
 
-440 recorded GLM trials. See [trace format](../TRACES.md) for provenance and capture limits.
+446 recorded GLM trials. See [trace format](../TRACES.md) for provenance and capture limits.

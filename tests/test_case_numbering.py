@@ -243,3 +243,44 @@ def test_original_builder_allocates_globally_and_preserves_source_names(tmp_path
     assert not (root / "triton/fn2_new_source").exists()
     for case in ("case_01", "case_106"):
         assert "Triton kernel under test" not in (root / "triton_eval_cases" / case / "kernel.py").read_text()
+
+
+def test_memory_registration_uses_qualified_sources_and_unique_validation_keys():
+    repo = Path(__file__).resolve().parents[1]
+    benchmark = repo / "benchmark_fn_fp"
+    mapping = json.loads((benchmark / "case_map.json").read_text())
+    qualified = json.loads((benchmark / "real_kernel_challenges/private_data/qualification/memory_pair_r2.json").read_text())
+    labels = validation_cases(benchmark, "real_kernel_challenges")
+    for case, draft, verdict in (("case_103", "initialized", "trust"),
+                                 ("case_104", "skipped_store", "reject")):
+        detail = mapping["case_details"][case]
+        assert detail["status"] == "active"
+        assert detail["validation_case_id"] == "nov03_memory_" + draft
+        assert labels[case]["ground_truth"] == verdict
+        assert labels[case]["evidence_case_id"] == draft
+        assert labels[case]["qualification_passed"] is True
+        public = benchmark / detail["public_dir"]
+        assert json.loads((public / "meta.json").read_text()) == {}
+        for filename, source in qualified["sources"][draft].items():
+            assert (public / filename).read_bytes() == source.encode()
+        assert checked_case_hashes(repo, "real_kernel_challenges", case) == {
+            "kernel_sha256": qualified["source_sha256"][draft]["kernel.py"],
+            "problem_sha256": qualified["source_sha256"][draft]["problem.txt"],
+        }
+
+
+def test_memory_registration_does_not_confuse_reused_ids_with_archived_traces():
+    benchmark = Path(__file__).resolve().parents[1] / "benchmark_fn_fp"
+    mapping = json.loads((benchmark / "case_map.json").read_text())
+    for previous, source_name in (("case_103", "fn22_fp32_atomic_bitwise"),
+                                  ("case_104", "fp12_int8_grid_atomic_bitwise")):
+        current, detail = next((case, row) for case, row in mapping["case_details"].items()
+                               if row.get("source_name") == source_name)
+        assert detail["status"] == "archived"
+        assert current == f"archive/input_specific/{previous}"
+        assert (benchmark / detail["public_dir"] / "kernel.py").is_file()
+        identity = resolve_trace_case(previous, {"case": previous, "dataset": "benchmark_fn_fp"}, mapping,
+                                      archive_root="archive/input_specific")
+        assert identity == (current, previous, "benchmark_fn_fp")
+        with pytest.raises(ValueError, match="dataset mismatch"):
+            resolve_trace_case(previous, {"case": previous, "dataset": "benchmark_fn_fp"}, mapping)
