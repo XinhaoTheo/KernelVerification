@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from verifier.agentic.ledger import ClaimLedger, LedgerError
-from verifier.agentic.state import ClaimScope, ClaimStatus, EvidenceKind, Role, utc_now_iso
+from verifier.agentic.state import ClaimScope, ClaimStatus, EvidenceKind, Role
 
 from .registry import ToolContext
 
@@ -123,18 +123,6 @@ def update_claim_status_schema() -> dict:
     }
 
 
-def record_no_new_claims_schema() -> dict:
-    return {
-        "type": "object",
-        "required": ["reason", "reviewed_claims"],
-        "properties": {
-            "reason": {"type": "string"},
-            "reviewed_claims": {"type": "array", "items": {"type": "string"}},
-        },
-        "additionalProperties": False,
-    }
-
-
 _DUPLICATE_CLAIM_RATIO = 0.85
 # Short propositions can have similar text without having the same meaning.
 _DUPLICATE_CLAIM_MIN_CHARS = 80
@@ -215,30 +203,6 @@ def update_claim_status(context: ToolContext, args: dict) -> dict:
         status=str(args["status"]),
     )
     return claim.to_dict()
-
-
-def record_no_new_claims(context: ToolContext, args: dict) -> dict:
-    if context.current_role != Role.SKEPTIC.value:
-        raise LedgerError("record_no_new_claims can only be called by the skeptic")
-    else:
-        pass
-    reviewed_claims = args.get("reviewed_claims") or []
-    if not isinstance(reviewed_claims, list) or not all(isinstance(item, str) for item in reviewed_claims):
-        raise LedgerError("reviewed_claims must be a list of claim ids")
-    else:
-        pass
-
-    review = {
-        "decision": "no_new_claims",
-        "reason": str(args["reason"]),
-        "reviewed_claims": reviewed_claims,
-        "reviewed_tool_event_count": len(context.state.tool_events),
-        "turn": context.current_turn,
-        "tool_event_id": context.current_tool_event_id,
-        "created_at": utc_now_iso(),
-    }
-    context.state.skeptic_review = review
-    return review
 
 
 def enforce_skeptic_claim_limit(context: ToolContext) -> None:

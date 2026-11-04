@@ -35,20 +35,13 @@ class OutputTokenBudgetAccountingError(RuntimeError):
     """Missing or invalid provider usage prevents budget accounting."""
 
 
-class OutputTokenReserveReached(RuntimeError):
-    """The optional debate closeout allowance must now be used to finish."""
-
-    def __init__(self, budget: "_OutputTokenBudget") -> None:
-        self.budget = budget
-        super().__init__("Debate output allowance reached its reserved closeout budget")
-
-
 @dataclass(slots=True)
-class _OutputTokenBudget:
+class OutputTokenBudget:
     """One allowance per client, shared by all roles in a sequential run.
 
     Output usage includes provider-reported reasoning tokens. This is neither
-    a dollar budget nor an input-token budget. Role-aware closeout is opt-in.
+    a dollar budget nor an input-token budget. The Debate package owns the
+    opt-in closeout reserve; these fields carry its configuration and phase.
     """
 
     total: int
@@ -60,39 +53,6 @@ class _OutputTokenBudget:
     @property
     def remaining(self) -> int:
         return self.total - self.used
-
-    def role_limit(self, requested: int, role: str) -> int:
-        """Keep the existing client-level accounting, reserving only in debate."""
-        if not self.debate_closeout or role not in {"describer", "skeptic", "experimenter", "judge"}:
-            return self.limit(requested)
-        else:
-            pass
-        if self.accounting_error:
-            raise OutputTokenBudgetAccountingError(self.accounting_error)
-        else:
-            pass
-        if self.debate_phase == "normal":
-            available = self.remaining - 8192
-            if available <= 0:
-                raise OutputTokenReserveReached(self)
-            else:
-                pass
-            return min(requested, 8192, available)
-        else:
-            pass
-        cap, leave = {"evidence": (4096, 4096), "review": (1024, 3072),
-                      "judge": (3072, 0)}[self.debate_phase]
-        available = self.remaining - leave
-        if available <= 0:
-            raise OutputTokenBudgetExhausted("No output allowance remains for this closeout stage")
-        else:
-            pass
-        return min(requested, cap, available)
-
-    def prompt_notice(self) -> dict[str, Any]:
-        return {"total_output_tokens": self.total, "used_output_tokens": self.used,
-                "remaining_output_tokens": self.remaining, "debate_phase": self.debate_phase,
-                "normal_turn_cap": 8192, "closeout_reserve": 8192}
 
     def limit(self, requested: int) -> int:
         if self.accounting_error:
@@ -126,7 +86,7 @@ class _OutputTokenBudget:
             pass
 
 
-def output_token_budget_from_env() -> _OutputTokenBudget | None:
+def output_token_budget_from_env() -> OutputTokenBudget | None:
     closeout = os.getenv("AGENTIC_DEBATE_BUDGET_CLOSEOUT", "0") == "1"
     raw = os.getenv("AGENTIC_TOTAL_OUTPUT_TOKEN_BUDGET")
     if raw is None or not raw.strip():
@@ -149,7 +109,7 @@ def output_token_budget_from_env() -> _OutputTokenBudget | None:
         raise ValueError("AGENTIC_DEBATE_BUDGET_CLOSEOUT requires a total output budget > 8192")
     else:
         pass
-    return _OutputTokenBudget(value, debate_closeout=closeout)
+    return OutputTokenBudget(value, debate_closeout=closeout)
 
 
 @dataclass(slots=True)
@@ -202,14 +162,14 @@ class AnthropicLLMClient:
     model: str | None = None
     last_metrics: CallMetrics | None = field(default=None, init=False)
     _client: Any = field(init=False, repr=False)
-    _output_budget: _OutputTokenBudget | None = field(init=False, repr=False)
+    output_budget: OutputTokenBudget | None = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         from anthropic import Anthropic
 
-        self._output_budget = output_token_budget_from_env()
+        self.output_budget = output_token_budget_from_env()
         kwargs: dict[str, Any] = {"timeout": default_timeout_seconds()}
-        if self._output_budget is not None:
+        if self.output_budget is not None:
             # SDK retries would be additional, unrecorded model requests.
             kwargs["max_retries"] = 0
         else:
@@ -225,8 +185,8 @@ class AnthropicLLMClient:
         max_tokens: int = 4096,
     ) -> str:
         self.last_metrics = None
-        if self._output_budget is not None:
-            max_tokens = self._output_budget.limit(max_tokens)
+        if self.output_budget is not None:
+            max_tokens = self.output_budget.limit(max_tokens)
         else:
             pass
         kwargs: dict[str, Any] = {
@@ -244,8 +204,8 @@ class AnthropicLLMClient:
         started = time.monotonic()
         response = self._client.messages.create(**kwargs)
         self.last_metrics = anthropic_call_metrics(response, duration_s=time.monotonic() - started)
-        if self._output_budget is not None:
-            self._output_budget.record(getattr(getattr(response, "usage", None), "output_tokens", None))
+        if self.output_budget is not None:
+            self.output_budget.record(getattr(getattr(response, "usage", None), "output_tokens", None))
         else:
             pass
 
@@ -275,14 +235,14 @@ class OpenAILLMClient:
     use_responses: bool = True
     last_metrics: CallMetrics | None = field(default=None, init=False)
     _client: Any = field(init=False, repr=False)
-    _output_budget: _OutputTokenBudget | None = field(init=False, repr=False)
+    output_budget: OutputTokenBudget | None = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         from openai import OpenAI
 
-        self._output_budget = output_token_budget_from_env()
+        self.output_budget = output_token_budget_from_env()
         kwargs: dict[str, Any] = {"timeout": default_timeout_seconds()}
-        if self._output_budget is not None:
+        if self.output_budget is not None:
             kwargs["max_retries"] = 0
         else:
             pass
@@ -310,8 +270,8 @@ class OpenAILLMClient:
         max_tokens: int = 4096,
     ) -> str:
         self.last_metrics = None
-        if self._output_budget is not None:
-            max_tokens = self._output_budget.limit(max_tokens)
+        if self.output_budget is not None:
+            max_tokens = self.output_budget.limit(max_tokens)
         else:
             pass
         if not self.use_responses or not hasattr(self._client, "responses"):
@@ -350,8 +310,8 @@ class OpenAILLMClient:
                 trace.record_response(response)
             else:
                 pass
-            if self._output_budget is not None:
-                self._output_budget.record(getattr(getattr(response, "usage", None), "completion_tokens", None))
+            if self.output_budget is not None:
+                self.output_budget.record(getattr(getattr(response, "usage", None), "completion_tokens", None))
             else:
                 pass
             message = response.choices[0].message
@@ -400,8 +360,8 @@ class OpenAILLMClient:
         started = time.monotonic()
         response = self._client.responses.create(**kwargs)
         self.last_metrics = openai_responses_call_metrics(response, duration_s=time.monotonic() - started)
-        if self._output_budget is not None:
-            self._output_budget.record(getattr(getattr(response, "usage", None), "output_tokens", None))
+        if self.output_budget is not None:
+            self.output_budget.record(getattr(getattr(response, "usage", None), "output_tokens", None))
         else:
             pass
 

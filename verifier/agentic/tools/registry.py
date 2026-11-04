@@ -6,20 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from verifier.agentic.state import JsonValue, Role, RunState, ToolEvent, ToolStatus
+from verifier.agentic.state import JsonValue, Role, RunState, ToolEvent, ToolStatus, enum_value
 
 ToolHandler = Callable[["ToolContext", dict[str, JsonValue]], dict[str, JsonValue]]
 
-_AGENT_ROLES = frozenset(
-    {
-        Role.DESCRIBER.value,
-        Role.SKEPTIC.value,
-        Role.EXPERIMENTER.value,
-        Role.JUDGE.value,
-        Role.SOLO.value,
-    }
-)
-_READ_ROLES = _AGENT_ROLES | {Role.ORCHESTRATOR.value}
+_SOLO = {Role.SOLO.value}
+_READ_ROLES = {Role.SOLO.value, Role.ORCHESTRATOR.value}
 
 
 class ToolRegistryError(ValueError):
@@ -65,18 +57,31 @@ class ToolRegistry:
         input_schema: dict[str, JsonValue],
         allowed_roles: frozenset[str] | set[str] | tuple[str, ...],
         handler: ToolHandler,
+        before: str | None = None,
     ) -> None:
         if name in self._tools:
             raise ToolRegistryError(f"tool already registered: {name}")
         else:
             pass
-        self._tools[name] = ToolSpec(
+        spec = ToolSpec(
             name=name,
             description=description,
             input_schema=input_schema,
-            allowed_roles=frozenset(role_name(role) for role in allowed_roles),
+            allowed_roles=frozenset(enum_value(role) for role in allowed_roles),
             handler=handler,
         )
+        if before is None:
+            self._tools[name] = spec
+        else:
+            # The model sees tools in registration order. An insertion point lets an
+            # extended registry keep the tool order that recorded runs used.
+            items = list(self._tools.items())
+            items.insert(list(self._tools).index(self.get(before).name), (name, spec))
+            self._tools = dict(items)
+
+    def allow_roles(self, name: str, roles: set[str]) -> None:
+        spec = self.get(name)
+        spec.allowed_roles = spec.allowed_roles | frozenset(enum_value(role) for role in roles)
 
     def call(
         self,
@@ -125,7 +130,7 @@ class ToolRegistry:
             return [spec.public_dict() for spec in self._tools.values()]
         else:
             pass
-        role_value = role_name(role)
+        role_value = enum_value(role)
         return [
             spec.public_dict()
             for spec in self._tools.values()
@@ -181,6 +186,7 @@ class ToolRegistry:
 
 
 def build_core_registry() -> ToolRegistry:
+    """Tools for the Solo verifier. The Debate package extends this registry."""
     from .artifacts import (
         inspect_kernel_source,
         inspect_kernel_source_schema,
@@ -200,16 +206,8 @@ def build_core_registry() -> ToolRegistry:
         read_claim_ledger_schema,
         record_claim,
         record_claim_schema,
-        record_no_new_claims,
-        record_no_new_claims_schema,
         update_claim_status,
         update_claim_status_schema,
-    )
-    from .description import (
-        record_description_update,
-        record_description_update_schema,
-        request_description,
-        request_description_schema,
     )
     from .execution import (
         finalize_probe_evidence,
@@ -220,12 +218,7 @@ def build_core_registry() -> ToolRegistry:
         run_python_probe_schema,
     )
     from .history import retrieve_experiment_history, retrieve_experiment_history_schema
-    from .verdict import (
-        record_verdict,
-        record_verdict_schema,
-        request_more_debate,
-        request_more_debate_schema,
-    )
+    from .verdict import record_verdict, record_verdict_schema
 
     registry = ToolRegistry()
     registry.register(
@@ -264,24 +257,10 @@ def build_core_registry() -> ToolRegistry:
         handler=read_artifact_file,
     )
     registry.register(
-        name="request_description",
-        description="Request a Describer clarification for source, contract, probe, or verdict ambiguity.",
-        input_schema=request_description_schema(),
-        allowed_roles={Role.SKEPTIC.value, Role.EXPERIMENTER.value, Role.JUDGE.value},
-        handler=request_description,
-    )
-    registry.register(
-        name="record_description_update",
-        description="Record a structured Describer update to the shared description model.",
-        input_schema=record_description_update_schema(),
-        allowed_roles={Role.DESCRIBER.value},
-        handler=record_description_update,
-    )
-    registry.register(
         name="record_claim",
         description="Record one concrete, testable claim in the claim ledger.",
         input_schema=record_claim_schema(),
-        allowed_roles={Role.SKEPTIC.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=record_claim,
     )
     registry.register(
@@ -292,73 +271,55 @@ def build_core_registry() -> ToolRegistry:
         handler=read_claim_ledger,
     )
     registry.register(
-        name="record_no_new_claims",
-        description="Record that the Skeptic reviewed the current evidence and found no new in-scope claims.",
-        input_schema=record_no_new_claims_schema(),
-        allowed_roles={Role.SKEPTIC.value},
-        handler=record_no_new_claims,
-    )
-    registry.register(
         name="append_evidence",
         description="Attach source or runtime evidence to a claim.",
         input_schema=append_evidence_schema(),
-        allowed_roles={Role.EXPERIMENTER.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=append_evidence,
     )
     registry.register(
         name="update_claim_status",
         description="Update a claim status after evidence has been recorded.",
         input_schema=update_claim_status_schema(),
-        allowed_roles={Role.EXPERIMENTER.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=update_claim_status,
     )
     registry.register(
         name="run_python_probe",
         description="Run agent-generated Python probe code locally and return captured artifacts.",
         input_schema=run_python_probe_schema(),
-        allowed_roles={Role.EXPERIMENTER.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=run_python_probe,
     )
     registry.register(
         name="run_claim_probe",
         description="Run a Python probe for one claim and return an evidence draft bound to that claim.",
         input_schema=run_claim_probe_schema(),
-        allowed_roles={Role.EXPERIMENTER.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=run_claim_probe,
     )
     registry.register(
         name="finalize_probe_evidence",
         description="Interpret a run_claim_probe result, append runtime evidence, and update the claim status.",
         input_schema=finalize_probe_evidence_schema(),
-        allowed_roles={Role.EXPERIMENTER.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=finalize_probe_evidence,
     )
     registry.register(
         name="retrieve_experiment_history",
         description="Read prior run_python_probe tool events from the current run directory.",
         input_schema=retrieve_experiment_history_schema(),
-        allowed_roles={Role.SKEPTIC.value, Role.EXPERIMENTER.value, Role.JUDGE.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=retrieve_experiment_history,
-    )
-    registry.register(
-        name="request_more_debate",
-        description="Record that the Judge wants another debate round before final verdict.",
-        input_schema=request_more_debate_schema(),
-        allowed_roles={Role.JUDGE.value},
-        handler=request_more_debate,
     )
     registry.register(
         name="record_verdict",
         description="Record the Judge agent's final evidence-based verdict.",
         input_schema=record_verdict_schema(),
-        allowed_roles={Role.JUDGE.value, Role.SOLO.value},
+        allowed_roles=_SOLO,
         handler=record_verdict,
     )
     return registry
-
-
-def role_name(role: Role | str) -> str:
-    return role.value if isinstance(role, Role) else str(role)
 
 
 def error_output(event_id: str, exc: Exception) -> dict[str, JsonValue]:

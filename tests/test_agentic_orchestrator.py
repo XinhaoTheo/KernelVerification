@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from verifier.agentic.debate.workflow import DebateOrchestrator
 from verifier.agentic.orchestrator import AgenticOrchestrator, build_context_response
 from verifier.agentic.protocol import AgentResponse
 from verifier.agentic.state import DescriptionTask, Role, ToolCall
@@ -85,7 +86,7 @@ class StaticAgent:
 
 @pytest.mark.parametrize("has_task,max_turns", [(False, 3), (True, 0)])
 def test_pending_descriptions_do_not_run_without_work_or_turns(tmp_path, has_task, max_turns) -> None:
-    orchestrator = AgenticOrchestrator(run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(run_dir=tmp_path / "run")
     task = DescriptionTask(
         id="d1", reason_kind="contract_scope", question="Which shapes are allowed?", requested_by=Role.SKEPTIC,
     )
@@ -99,7 +100,7 @@ def test_pending_descriptions_do_not_run_without_work_or_turns(tmp_path, has_tas
 
 
 def test_orchestrator_inserts_describer_for_pending_description_task(tmp_path) -> None:
-    orchestrator = AgenticOrchestrator(run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(run_dir=tmp_path / "run")
     describer = StaticAgent(
         Role.DESCRIBER,
         [

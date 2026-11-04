@@ -13,7 +13,7 @@ def test_run_python_probe_captures_stdout_json_and_artifacts(tmp_path) -> None:
     context = ToolContext(
         state=state,
         run_dir=tmp_path / "run",
-        current_role=Role.EXPERIMENTER.value,
+        current_role=Role.SOLO.value,
     )
 
     result = registry.call(
@@ -66,7 +66,7 @@ def test_run_python_probe_can_import_loaded_artifact_kernel(tmp_path) -> None:
             state=state,
             dataset_dir=tmp_path / "dataset",
             run_dir=tmp_path / "run",
-            current_role=Role.EXPERIMENTER.value,
+            current_role=Role.SOLO.value,
         ),
     )
 
@@ -90,7 +90,7 @@ def test_run_python_probe_timeout_returns_structured_result(tmp_path) -> None:
         context=ToolContext(
             state=state,
             run_dir=tmp_path / "run",
-            current_role=Role.EXPERIMENTER.value,
+            current_role=Role.SOLO.value,
         ),
     )
 
@@ -107,7 +107,7 @@ def test_run_claim_probe_returns_claim_bound_evidence_draft(tmp_path) -> None:
     context = ToolContext(
         state=state,
         run_dir=tmp_path / "run",
-        current_role=Role.EXPERIMENTER.value,
+        current_role=Role.SOLO.value,
     )
     claim = registry.call(
         "record_claim",
@@ -115,7 +115,7 @@ def test_run_claim_probe_returns_claim_bound_evidence_draft(tmp_path) -> None:
         context=ToolContext(
             state=state,
             run_dir=tmp_path / "run",
-            current_role=Role.SKEPTIC.value,
+            current_role=Role.SOLO.value,
         ),
     )
 
@@ -147,7 +147,7 @@ def test_finalize_probe_evidence_consumes_claim_probe_and_updates_claim(tmp_path
     context = ToolContext(
         state=state,
         run_dir=tmp_path / "run",
-        current_role=Role.EXPERIMENTER.value,
+        current_role=Role.SOLO.value,
     )
     claim = registry.call(
         "record_claim",
@@ -155,7 +155,7 @@ def test_finalize_probe_evidence_consumes_claim_probe_and_updates_claim(tmp_path
         context=ToolContext(
             state=state,
             run_dir=tmp_path / "run",
-            current_role=Role.SKEPTIC.value,
+            current_role=Role.SOLO.value,
         ),
     )
     probe = registry.call(
@@ -170,7 +170,7 @@ def test_finalize_probe_evidence_consumes_claim_probe_and_updates_claim(tmp_path
         context=ToolContext(
             state=state,
             run_dir=tmp_path / "run",
-            current_role=Role.EXPERIMENTER.value,
+            current_role=Role.SOLO.value,
         ),
     )
 
@@ -219,12 +219,12 @@ def test_finalize_requires_named_data_when_the_probe_printed_no_json(tmp_path) -
     state = RunState(entry="adhoc")
     registry = build_core_registry()
     experimenter = ToolContext(state=state, run_dir=tmp_path / "run",
-                               current_role=Role.EXPERIMENTER.value)
+                               current_role=Role.SOLO.value)
     claim = registry.call(
         "record_claim",
         {"statement": "The tail block is mishandled.", "rationale": "No masking is visible."},
         context=ToolContext(state=state, run_dir=tmp_path / "run",
-                            current_role=Role.SKEPTIC.value),
+                            current_role=Role.SOLO.value),
     )
     probe = registry.call(
         "run_claim_probe",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .state import Claim, ClaimScope, ClaimStatus, Evidence, EvidenceKind, Role, RunState, utc_now_iso
+from .state import Claim, ClaimScope, ClaimStatus, Evidence, EvidenceKind, Role, RunState, enum_value, utc_now_iso
 
 
 class LedgerError(ValueError):
@@ -96,7 +96,7 @@ class ClaimLedger:
             pass
         self.validate_transition(normalize_claim_status(claim.status), next_status)
         if next_status != ClaimStatus.OPEN and not any(
-            status_value(evidence.supports) == next_status.value for evidence in claim.evidence
+            enum_value(evidence.supports) == next_status.value for evidence in claim.evidence
         ):
             raise LedgerError(
                 f"claim {claim_id} needs evidence supporting {next_status.value} "
@@ -157,9 +157,6 @@ def normalize_claim_status(status: ClaimStatus | str) -> ClaimStatus:
         valid = ", ".join(item.value for item in ClaimStatus)
         raise LedgerError(f"invalid claim status {status!r}; expected one of: {valid}") from exc
 
-
-def status_value(status: ClaimStatus | str) -> str:
-    return status.value if isinstance(status, ClaimStatus) else str(status)
 
 
 

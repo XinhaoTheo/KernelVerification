@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from verifier.agentic.agents import build_describer_agent, build_experimenter_agent, build_judge_agent, build_skeptic_agent
+from verifier.agentic.debate.agents import build_describer_agent, build_experimenter_agent, build_judge_agent, build_skeptic_agent
+from verifier.agentic.debate.cli import main as debate_main
+from verifier.agentic.debate.workflow import DebateOrchestrator
 from verifier.agentic.llm import default_model
-from verifier.agentic.orchestrator import AgenticOrchestrator, build_context_response
+from verifier.agentic.orchestrator import build_context_response
 from verifier.agentic.protocol import parse_agent_response
 from verifier.agentic.state import Role
 from verifier.agentic_run import main as agentic_main
@@ -36,7 +38,7 @@ def test_describer_agent_uses_json_protocol_without_recording_claim(tmp_path) ->
         )
     )
 
-    orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     outputs = orchestrator.run_agent_once(build_describer_agent(fake))
 
@@ -67,7 +69,7 @@ def test_skeptic_agent_uses_json_protocol_and_records_claim(tmp_path) -> None:
         )
     )
 
-    orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     outputs = orchestrator.run_agent_once(build_skeptic_agent(fake))
 
@@ -109,7 +111,7 @@ def test_experimenter_agent_updates_evidence_and_status(tmp_path) -> None:
         )
     )
 
-    orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     orchestrator.apply_agent_response(
         role=Role.SKEPTIC,
@@ -164,7 +166,7 @@ def test_judge_agent_records_verdict(tmp_path) -> None:
         )
     )
 
-    orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     orchestrator.apply_agent_response(
         role=Role.SKEPTIC,
@@ -216,9 +218,9 @@ def test_agentic_cli_single_skeptic_uses_fake_client(tmp_path, monkeypatch, caps
             }
         )
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -249,9 +251,9 @@ def test_agentic_cli_persists_partial_run_on_workflow_failure(tmp_path, monkeypa
             _ = state, tools
             raise RuntimeError("simulated agent failure")
 
-    monkeypatch.setattr('verifier.agentic_run.build_agents', lambda *args, **kwargs: [FailingAgent()])
+    monkeypatch.setattr('verifier.agentic.debate.cli.build_agents', lambda *args, **kwargs: [FailingAgent()])
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "--all",
             "--dataset-dir",
@@ -300,9 +302,9 @@ def test_agentic_cli_runs_describer_then_skeptic_with_fake_client(tmp_path, monk
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -368,9 +370,9 @@ def test_agentic_cli_runs_describer_skeptic_experimenter_with_fake_client(tmp_pa
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -473,9 +475,9 @@ def test_agentic_cli_runs_full_agent_chain_with_judge(tmp_path, monkeypatch, cap
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -601,9 +603,9 @@ def test_agentic_cli_workflow_runs_claim_coverage_loop_before_judge(tmp_path, mo
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -729,9 +731,9 @@ def test_agentic_cli_workflow_allows_probe_result_to_be_consumed_next_turn(tmp_p
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -841,9 +843,9 @@ def test_agentic_cli_respects_min_debate_rounds_before_judge(tmp_path, monkeypat
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -995,9 +997,9 @@ def test_agentic_cli_judge_can_request_another_debate_round(tmp_path, monkeypatc
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -1056,8 +1058,8 @@ def test_agentic_cli_replays_existing_run_and_continues_with_judge(tmp_path, mon
             }
         )
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: first_fake)
-    agentic_main(["toy", "--dataset-dir", str(tmp_path / "dataset"), "--run-dir", str(run_dir), "--agent", "skeptic"])
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: first_fake)
+    debate_main(["toy", "--dataset-dir", str(tmp_path / "dataset"), "--run-dir", str(run_dir), "--agent", "skeptic"])
 
     second_fake = FakeLLMClient(
         json.dumps(
@@ -1077,8 +1079,8 @@ def test_agentic_cli_replays_existing_run_and_continues_with_judge(tmp_path, mon
             }
         )
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: second_fake)
-    agentic_main(
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: second_fake)
+    debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -1116,9 +1118,9 @@ def test_agentic_cli_skips_judge_when_open_claim_lacks_evidence(tmp_path, monkey
             }
         )
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -1154,7 +1156,7 @@ def test_core_agents_load_adversarial_precision_skill(tmp_path) -> None:
         FakeLLMClient(json.dumps({"message": "judge", "tool_calls": []})),
     ]
     builders = [build_describer_agent, build_skeptic_agent, build_experimenter_agent, build_judge_agent]
-    state = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run").state
+    state = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run").state
 
     for builder, fake in zip(builders, fakes):
         builder(fake).act(state=state, tools=[])
@@ -1240,9 +1242,9 @@ def test_agentic_cli_final_round_forces_verdict_and_discloses_unresolved_claims(
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",
@@ -1333,9 +1335,7 @@ def test_agentic_cli_solo_forces_verdict_when_rounds_run_out(tmp_path, monkeypat
             str(tmp_path / "dataset"),
             "--run-dir",
             str(tmp_path / "run"),
-            "--agents",
-            "solo",
-            "--max-debate-rounds",
+            "--max-rounds",
             "2",
         ]
     )
@@ -1412,9 +1412,9 @@ def test_agentic_cli_does_not_flag_final_review_on_an_empty_ledger(
             ),
         ]
     )
-    monkeypatch.setattr("verifier.agentic_run.build_llm_client", lambda provider=None, model=None: fake)
+    monkeypatch.setattr("verifier.agentic.debate.cli.build_llm_client", lambda provider=None, model=None: fake)
 
-    exit_code = agentic_main(
+    exit_code = debate_main(
         [
             "toy",
             "--dataset-dir",

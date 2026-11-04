@@ -104,7 +104,7 @@ def test_fireworks_cli_reaches_chat_endpoint(tmp_path, fireworks_http, capsys):
     (entry / "test.py").write_text("def test(): pass\n")
     assert agentic_main([
         "toy", "--dataset-dir", str(tmp_path / "dataset"), "--run-dir", str(tmp_path / "run"),
-        "--provider", "fireworks", "--agent", "describer", "--max-debate-rounds", "1",
+        "--provider", "fireworks", "--max-rounds", "1",
     ]) == 0
     assert "provider: fireworks" in capsys.readouterr().out
     assert fireworks_http[0]

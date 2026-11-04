@@ -538,6 +538,35 @@ def test_completed_result_is_saved_while_another_job_is_running(runner, monkeypa
     assert read(trace_dir(benchmark, "case_b") / "trace_meta.json")["status"] == "completed"
 
 
+@pytest.mark.parametrize("arm,module_name", [("solo", "verifier.agentic_run"),
+                                              ("debate", "verifier.agentic.debate.cli")])
+def test_each_arm_runs_its_own_command(runner, monkeypatch, arm, module_name):
+    import importlib
+    import os
+    module, _, _ = runner
+    monkeypatch.setattr(os, "chdir", lambda path: None)
+    for key in ("AGENTIC_MODEL", "AGENTIC_PROVIDER", "AGENTIC_PROBE_SANDBOX",
+                "AGENTIC_LLM_TIMEOUT_SECONDS", "AGENTIC_LLM_TRACE_DIR", "AGENTIC_LLM_TRACE_PROGRESS"):
+        monkeypatch.setenv(key, os.environ.get(key, ""))
+    calls = []
+
+    def fake_main(argv):
+        calls.append(argv)
+        dest = Path(argv[argv.index("--run-dir") + 1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "verdict.json").write_text('{"verdict":"trust"}')
+        return 0
+
+    monkeypatch.setattr(importlib.import_module(module_name), "main", fake_main)
+    result = module.run_one("case_a", arm, 7, "accounts/fireworks/models/glm-5p3",
+                            32768, "fireworks", 1800, trial=f"arm_{arm}",
+                            public_files=module.public_files_for_case(module.CASES_DIR / "case_a"))
+    assert result["ok"] is True
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("--max-rounds") + 1] == "7"
+    assert "--agents" not in calls[0]
+
+
 @pytest.mark.parametrize("failure", ["malformed_verdict", "error_with_verdict"])
 def test_remote_error_preserves_existing_archive(runner, monkeypatch, failure):
     module, _, _ = runner

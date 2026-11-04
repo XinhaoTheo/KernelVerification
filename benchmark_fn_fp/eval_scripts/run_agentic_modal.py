@@ -52,10 +52,11 @@ _PUBLIC_FILES = frozenset({"kernel.py", "problem.txt", "meta.json", "LICENSE"})
 _NEUTRAL_META_STATUSES = ("under_test", "unverified", "unknown")
 _NEUTRAL_META_FAMILIES = ("sequence_audit", "joint_audit", "mutation_audit", "box_relu_audit")
 
-# The one line that actually differs between arms.
+# The one line that actually differs between arms: the command that runs it.
+# Debate uses its default roster: describer, skeptic, experimenter, judge.
 ARMS = {
-    "solo": "solo",
-    "debate": "describer,skeptic,experimenter,judge",
+    "solo": "verifier.agentic_run",
+    "debate": "verifier.agentic.debate.cli",
 }
 
 app = modal.App("kv-fn-fp-agentic-eval")
@@ -225,11 +226,12 @@ def run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens: 
     else:
         pass
 
-    from verifier.agentic_run import main as agentic_main
+    import importlib
+
     from verifier.agentic.llm_trace import exception_details
     from verifier.agentic.provenance import runtime_fingerprint
 
-    agents = ARMS[arm]
+    agentic_main = importlib.import_module(ARMS[arm]).main
     if dataset not in {"benchmark_fn_fp", "correlation_pair", "numerical_challenges",
                        "evidence_challenges", "real_kernel_challenges"}:
         raise ValueError(f"Unsupported source dataset: {dataset}")
@@ -249,8 +251,7 @@ def run_one_impl(entry: str, arm: str, max_rounds: int, model: str, max_tokens: 
         entry,
         "--dataset-dir", dataset_dir,
         "--run-dir", str(run_dir),
-        "--agents", agents,
-        "--max-debate-rounds", str(max_rounds),
+        "--max-rounds", str(max_rounds),
         "--model", model,
         "--provider", provider,
         # Adaptive thinking is billed against max_tokens. At the 4096 default a

@@ -10,10 +10,11 @@ from verifier.agentic.state import (
     DescriptionUpdate,
     JsonValue,
     Role,
+    enum_value,
     utc_now_iso,
 )
 
-from .registry import ToolContext
+from verifier.agentic.tools.registry import ToolContext
 
 _REASON_KINDS = [
     "contract_scope",
@@ -224,13 +225,10 @@ def enforce_request_limits(context: ToolContext) -> None:
     open_count = sum(
         1
         for task in context.state.description_tasks
-        if status_value(task.status) == DescriptionTaskStatus.OPEN.value
+        if enum_value(task.status) == DescriptionTaskStatus.OPEN.value
     )
     if open_count >= _MAX_OPEN_DESCRIPTION_TASKS:
         raise ValueError(f"at most {_MAX_OPEN_DESCRIPTION_TASKS} description tasks may be open at once")
     else:
         pass
 
-
-def status_value(status: DescriptionTaskStatus | str) -> str:
-    return status.value if isinstance(status, DescriptionTaskStatus) else str(status)

@@ -6,12 +6,14 @@ from verifier.agentic.orchestrator import AgenticOrchestrator, build_context_res
 from verifier.agentic.protocol import parse_agent_response
 from verifier.agentic.persistence import load_run_state
 from verifier.agentic.state import Role, RunState
+from verifier.agentic.debate.tools import build_debate_registry
+from verifier.agentic.debate.workflow import DebateOrchestrator
 from verifier.agentic.tools.registry import ToolContext, build_core_registry
 
 
 def test_load_run_state_round_trip(tmp_path) -> None:
     write_artifact(tmp_path / "dataset")
-    orchestrator = AgenticOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
+    orchestrator = DebateOrchestrator(dataset_dir=tmp_path / "dataset", run_dir=tmp_path / "run")
     orchestrator.apply_agent_response(role=Role.ORCHESTRATOR, response=build_context_response("toy"))
     orchestrator.apply_agent_response(
         role=Role.SKEPTIC,
@@ -73,7 +75,7 @@ def test_load_run_state_round_trip(tmp_path) -> None:
 
 def test_description_model_persists_and_renders_in_transcript(tmp_path) -> None:
     run_dir = tmp_path / "run"
-    registry = build_core_registry()
+    registry = build_debate_registry()
     state = RunState(entry="toy")
     context = ToolContext(
         state=state,
@@ -121,7 +123,7 @@ def test_retrieve_experiment_history_reads_persisted_probe_events(tmp_path) -> N
     context = ToolContext(
         state=state,
         run_dir=run_dir,
-        current_role=Role.EXPERIMENTER.value,
+        current_role=Role.SOLO.value,
     )
 
     registry.call(
@@ -136,7 +138,7 @@ def test_retrieve_experiment_history_reads_persisted_probe_events(tmp_path) -> N
     claim = registry.call(
         "record_claim",
         {"statement": "Claim-bound probe should be persisted.", "rationale": "History must include claim probes."},
-        context=ToolContext(state=state, run_dir=run_dir, current_role=Role.SKEPTIC.value),
+        context=ToolContext(state=state, run_dir=run_dir, current_role=Role.SOLO.value),
     )
     registry.call(
         "run_claim_probe",
@@ -157,7 +159,7 @@ def test_retrieve_experiment_history_reads_persisted_probe_events(tmp_path) -> N
         context=ToolContext(
             state=new_state,
             run_dir=run_dir,
-            current_role=Role.EXPERIMENTER.value,
+            current_role=Role.SOLO.value,
         ),
     )
 

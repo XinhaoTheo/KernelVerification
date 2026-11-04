@@ -169,9 +169,9 @@ def test_invalid_budget_fails_before_constructing_client(monkeypatch, invalid):
 @pytest.mark.parametrize("consume_as", ["confirmed", "inconclusive", None])
 def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tmp_path, consume_as):
     """Reproduce the 109 failure boundary: a probe exists at 24K tokens used."""
-    from verifier.agentic.agents.base import LLMAgent
+    from verifier.agentic.debate.agents.base import DebateAgent
     from verifier.agentic.ledger import ClaimLedger
-    from verifier.agentic.orchestrator import AgenticOrchestrator
+    from verifier.agentic.debate.workflow import DebateOrchestrator
     from verifier.agentic.state import Role, RunState, ToolEvent
 
     monkeypatch.setenv("AGENTIC_TOTAL_OUTPUT_TOKEN_BUDGET", "32768")
@@ -218,12 +218,12 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
         return httpx.Response(200, json=payload)
 
     with offline_client(monkeypatch, respond) as client:
-        agents = [LLMAgent(role, f"You are {role.value}.", client, max_tokens=32768)
+        agents = [DebateAgent(role, f"You are {role.value}.", client, max_tokens=32768)
                   for role in (Role.DESCRIBER, Role.SKEPTIC, Role.EXPERIMENTER, Role.JUDGE)]
         # Actual SDK calls spend the entire exploration allowance, not a patched counter.
         for _ in range(3):
             agents[0].act(state=RunState(), tools=TOOLS)
-        orchestrator = AgenticOrchestrator(run_dir=tmp_path)
+        orchestrator = DebateOrchestrator(run_dir=tmp_path)
         ClaimLedger(orchestrator.state).record_claim(
             statement="The output may exceed the declared error bound.", rationale="Reduction precision.",
             scope="in_scope", scope_rationale="The error bound applies to all legal inputs.",
@@ -240,7 +240,7 @@ def test_debate_reserves_evidence_review_and_judge_with_real_sdk(monkeypatch, tm
         )
         assert result.stop_reason == "verdict_recorded"
         assert result.rounds_completed == 1
-        assert client._output_budget.used == 32768
+        assert client.output_budget.used == 32768
         assert orchestrator.state.verdict["verdict"] == (
             "reject" if consume_as == "confirmed" else "needs_more_evidence")
         assert orchestrator.state.verdict["output_budget_closeout"]["started_remaining_tokens"] == 8192
@@ -283,9 +283,9 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
     monkeypatch, tmp_path, truncated_closeout,
 ):
     """Reproduce 24,003 + 573 tokens, including truncation during closeout."""
-    from verifier.agentic.agents.base import LLMAgent
+    from verifier.agentic.debate.agents.base import DebateAgent
     from verifier.agentic.ledger import ClaimLedger
-    from verifier.agentic.orchestrator import AgenticOrchestrator
+    from verifier.agentic.debate.workflow import DebateOrchestrator
     from verifier.agentic.state import Role, ToolEvent
 
     monkeypatch.setenv("AGENTIC_TOTAL_OUTPUT_TOKEN_BUDGET", "32768")
@@ -337,9 +337,9 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
         return httpx.Response(200, json=payload)
 
     with offline_client(monkeypatch, respond) as client:
-        agents = [LLMAgent(role, f"You are {role.value}.", client, max_tokens=8192)
+        agents = [DebateAgent(role, f"You are {role.value}.", client, max_tokens=8192)
                   for role in (Role.DESCRIBER, Role.SKEPTIC, Role.EXPERIMENTER, Role.JUDGE)]
-        orchestrator = AgenticOrchestrator(run_dir=tmp_path)
+        orchestrator = DebateOrchestrator(run_dir=tmp_path)
         ClaimLedger(orchestrator.state).record_claim(
             statement="Rounding may differ from the contract.", rationale="A tie needs verification.",
             scope="in_scope", scope_rationale="The contract covers exact ties.",
@@ -355,11 +355,11 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
         # Real SDK responses are needed to check observed token accounting.
         for _ in warmup_usage:
             orchestrator.run_agent_once(agents[2])
-        assert client._output_budget.used == 24003
+        assert client.output_budget.used == 24003
         result = orchestrator.run_verification_workflow(
             agents, max_debate_rounds=4, max_claim_rounds=2,
         )
-        assert client._output_budget.used == 32768
+        assert client.output_budget.used == 32768
         assert [turn.role for turn in orchestrator.state.history[-3:]] == [
             Role.EXPERIMENTER, Role.SKEPTIC, Role.JUDGE]
         truncated_turn = orchestrator.state.history[6]
@@ -399,7 +399,7 @@ def test_truncated_normal_turn_preserves_8192_closeout_and_records_usage(
 
 
 def test_explicit_scope_schema_keeps_unknown_legal_and_legacy_default(monkeypatch, tmp_path):
-    from verifier.agentic.orchestrator import AgenticOrchestrator
+    from verifier.agentic.debate.workflow import DebateOrchestrator
     from verifier.agentic.protocol import AgentResponse
     from verifier.agentic.state import Role, ToolCall
     from verifier.agentic.tools.claims import record_claim_schema
@@ -409,7 +409,7 @@ def test_explicit_scope_schema_keeps_unknown_legal_and_legacy_default(monkeypatc
     schema = record_claim_schema()
     assert set(schema["required"]) == {
         "statement", "rationale", "scope", "scope_rationale", "scope_evidence"}
-    orchestrator = AgenticOrchestrator(run_dir=tmp_path)
+    orchestrator = DebateOrchestrator(run_dir=tmp_path)
     outputs = orchestrator.apply_agent_response(role=Role.SKEPTIC, response=AgentResponse(
         message="Scope remains unknown.", tool_calls=[ToolCall("record_claim", {
             "statement": "A stride condition might be relevant.", "rationale": "Inspect scope.",

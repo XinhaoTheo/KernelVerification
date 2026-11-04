@@ -63,7 +63,7 @@ def ctx():
 
     state = RunState()
     return build_core_registry(), ToolContext(
-        state=state, current_role=Role.SKEPTIC.value, current_turn=1
+        state=state, current_role=Role.SOLO.value, current_turn=1
     ), state
 
 

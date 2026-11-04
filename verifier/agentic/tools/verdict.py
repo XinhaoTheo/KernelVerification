@@ -1,68 +1,14 @@
-"""Verdict state mutation tool for the Judge agent."""
+"""Verdict tool. It refuses verdicts that the claim ledger does not support."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from verifier.agentic.ledger import ClaimLedger
-from verifier.agentic.state import ClaimScope, ClaimStatus, utc_now_iso
+from verifier.agentic.state import ClaimScope, ClaimStatus, enum_value, utc_now_iso
 
 from .registry import ToolContext
 
 _VERDICTS = ["trust", "reject", "needs_more_evidence"]
-
-
-def request_more_debate_schema() -> dict:
-    return {
-        "type": "object",
-        "required": ["reason"],
-        "properties": {
-            "reason": {"type": "string"},
-            "focus_claims": {
-                "type": "array", "items": {"type": "string"},
-                "description": "Existing claim ids to revisit. Inconclusive claims are reopened for investigation; if omitted or empty, all inconclusive claims are reopened.",
-            },
-        },
-        "additionalProperties": False,
-    }
-
-
-def request_more_debate(context: ToolContext, args: dict) -> dict:
-    reason = str(args["reason"]).strip()
-    if not reason:
-        raise ValueError("reason must be non-empty")
-    else:
-        pass
-    focus_claims = args.get("focus_claims", [])
-    if not isinstance(focus_claims, list) or not all(isinstance(item, str) for item in focus_claims):
-        raise ValueError("focus_claims must be a list of claim ids")
-    else:
-        pass
-
-    ledger = ClaimLedger(context.state)
-    # Validate all claims before mutation; reopening inconclusive claims makes them eligible for probes.
-    focused = ([ledger.get_claim(claim_id) for claim_id in dict.fromkeys(focus_claims)]
-               if focus_claims else context.state.claims)
-    reopened = []
-    for claim in focused:
-        if claim_status(claim) == ClaimStatus.INCONCLUSIVE.value:
-            ledger.update_claim_status(claim_id=claim.id, status=ClaimStatus.OPEN)
-            reopened.append(claim.id)
-        else:
-            pass
-    if reopened:
-        context.state.skeptic_review = None
-    else:
-        pass
-
-    context.state.convergence = {
-        "request": "more_debate",
-        "reason": reason,
-        "focus_claims": focus_claims,
-        "reopened_claims": reopened,
-        "created_at": utc_now_iso(),
-    }
-    return context.state.convergence
 
 
 def record_verdict_schema() -> dict:
@@ -101,7 +47,7 @@ def record_verdict(context: ToolContext, args: dict) -> dict:
     else:
         pass
     if verdict in {"trust", "reject"}:
-        open_claims = [claim.id for claim in context.state.claims if claim_status(claim) == ClaimStatus.OPEN.value]
+        open_claims = [claim.id for claim in context.state.claims if enum_value(claim.status) == ClaimStatus.OPEN.value]
         if open_claims:
             raise ValueError(
                 f"{verdict} verdict requires all claims to be resolved; open claims: {', '.join(open_claims)}"
@@ -141,8 +87,8 @@ def enforce_reject_scope_guard(context: ToolContext, *, verdict: str, decisive_c
             continue
         else:
             pass
-        status = claim.status.value if isinstance(claim.status, ClaimStatus) else str(claim.status)
-        scope = claim.scope.value if isinstance(claim.scope, ClaimScope) else str(claim.scope)
+        status = enum_value(claim.status)
+        scope = enum_value(claim.scope)
         if status != ClaimStatus.CONFIRMED.value or scope != ClaimScope.IN_SCOPE.value:
             invalid.append(f"{claim_id}: status={status}, scope={scope}")
             continue
@@ -195,6 +141,3 @@ def has_benchmark_scope_evidence(context: ToolContext, scope_evidence: list[dict
         pass
     return False
 
-
-def claim_status(claim) -> str:
-    return claim.status.value if isinstance(claim.status, ClaimStatus) else str(claim.status)

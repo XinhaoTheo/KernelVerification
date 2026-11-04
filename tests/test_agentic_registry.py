@@ -6,11 +6,12 @@ import pytest
 
 from verifier.agentic.state import Role, RunState, ToolStatus
 from verifier.agentic.tools.registry import ToolContext, ToolRegistryError, build_core_registry
+from verifier.agentic.debate.tools import build_debate_registry
 
 
-def test_core_registry_records_claim() -> None:
+def test_debate_registry_records_claim() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_claim",
@@ -28,7 +29,7 @@ def test_core_registry_records_claim() -> None:
 
 
 def test_registry_filters_tool_schemas_by_role() -> None:
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     skeptic_tools = {tool["name"] for tool in registry.list_tools(role=Role.SKEPTIC)}
     experimenter_tools = {tool["name"] for tool in registry.list_tools(role=Role.EXPERIMENTER)}
@@ -42,9 +43,33 @@ def test_registry_filters_tool_schemas_by_role() -> None:
     assert "update_claim_status" not in judge_tools
 
 
+def test_core_registry_offers_only_solo_tools() -> None:
+    registry = build_core_registry()
+
+    assert [tool["name"] for tool in registry.list_tools(role=Role.SOLO)] == [
+        "inspect_kernel_source", "inspect_problem", "list_artifact_files", "read_artifact_file",
+        "record_claim", "read_claim_ledger", "append_evidence", "update_claim_status",
+        "run_python_probe", "run_claim_probe", "finalize_probe_evidence",
+        "retrieve_experiment_history", "record_verdict",
+    ]
+    for role in (Role.DESCRIBER, Role.SKEPTIC, Role.EXPERIMENTER, Role.JUDGE):
+        assert registry.list_tools(role=role) == []
+
+
+def test_debate_registry_keeps_the_tool_order_of_recorded_runs() -> None:
+    # Tool order is part of every prompt, so Debate prompts must stay comparable with recorded traces.
+    assert [tool["name"] for tool in build_debate_registry().list_tools()] == [
+        "load_artifact", "inspect_kernel_source", "inspect_problem", "list_artifact_files",
+        "read_artifact_file", "request_description", "record_description_update", "record_claim",
+        "read_claim_ledger", "record_no_new_claims", "append_evidence", "update_claim_status",
+        "run_python_probe", "run_claim_probe", "finalize_probe_evidence",
+        "retrieve_experiment_history", "request_more_debate", "record_verdict",
+    ]
+
+
 def test_skeptic_record_claim_is_limited_to_three_per_turn() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
     context = ToolContext(state=state, current_role=Role.SKEPTIC.value, current_turn=1)
 
     for index in range(3):
@@ -93,7 +118,7 @@ def test_skeptic_record_claim_is_limited_to_three_per_turn() -> None:
 
 def test_skeptic_can_record_no_new_claims_review() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_no_new_claims",
@@ -114,7 +139,7 @@ def test_skeptic_can_record_no_new_claims_review() -> None:
 
 def test_record_no_new_claims_is_skeptic_only() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_no_new_claims",
@@ -130,7 +155,7 @@ def test_record_no_new_claims_is_skeptic_only() -> None:
 
 
 def test_registry_validates_required_args() -> None:
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_claim",
@@ -254,7 +279,7 @@ def test_read_artifact_file_rejects_path_escape_and_records_error(tmp_path) -> N
 
 def test_claim_tools_append_evidence_update_status_and_read_ledger() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     claim = registry.call(
         "record_claim",
@@ -300,7 +325,7 @@ def test_claim_tools_append_evidence_update_status_and_read_ledger() -> None:
 
 def test_description_tools_record_model_and_resolve_task() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     request = registry.call(
         "request_description",
@@ -338,7 +363,7 @@ def test_description_tools_record_model_and_resolve_task() -> None:
 
 def test_record_description_update_is_describer_only() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_description_update",
@@ -361,7 +386,7 @@ def test_record_description_update_accepts_a_bare_string_field() -> None:
     "list", and a bare string is taken as the single entry it plainly is.
     """
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_description_update",
@@ -385,7 +410,7 @@ def test_request_more_debate_tool_records_judge_request() -> None:
     ledger.append_evidence(claim_id="c1", kind="agent_analysis", summary="No decisive evidence yet.",
                            supports="inconclusive")
     ledger.update_claim_status(claim_id="c1", status="inconclusive")
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "request_more_debate",
@@ -413,7 +438,7 @@ def test_request_more_debate_only_reopens_requested_inconclusive_claims() -> Non
         claim = ledger.record_claim(statement=f"Concern {len(state.claims)}", rationale="Source review.")
         ledger.append_evidence(claim_id=claim.id, kind="agent_analysis", summary="Review result.", supports=status)
         ledger.update_claim_status(claim_id=claim.id, status=status)
-    registry = build_core_registry()
+    registry = build_debate_registry()
     context = ToolContext(state=state, current_role=Role.JUDGE.value)
     # Unknown ids must not partially mutate a valid earlier focus claim.
     result = registry.call("request_more_debate", {"reason": "Follow up.", "focus_claims": ["c1", "missing"]}, context=context)
@@ -429,7 +454,7 @@ def test_request_more_debate_only_reopens_requested_inconclusive_claims() -> Non
 
 def test_record_claim_requires_scope_evidence_for_in_scope_claim() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     result = registry.call(
         "record_claim",
@@ -448,7 +473,7 @@ def test_record_claim_requires_scope_evidence_for_in_scope_claim() -> None:
 
 def test_record_claim_allows_out_of_scope_without_scope_evidence() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
 
     claim = registry.call(
         "record_claim",
@@ -467,7 +492,7 @@ def test_record_claim_allows_out_of_scope_without_scope_evidence() -> None:
 
 def test_reject_verdict_requires_in_scope_confirmed_decisive_claim() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
     claim = registry.call(
         "record_claim",
         {"statement": "unknown scope bug", "rationale": "test rationale"},
@@ -506,7 +531,7 @@ def test_reject_verdict_requires_in_scope_confirmed_decisive_claim() -> None:
 
 def test_reject_verdict_rejects_problem_only_scope_evidence() -> None:
     state = RunState()
-    registry = build_core_registry()
+    registry = build_debate_registry()
     claim = registry.call(
         "record_claim",
         {
@@ -554,7 +579,7 @@ def test_reject_verdict_rejects_problem_only_scope_evidence() -> None:
 def test_reject_verdict_accepts_test_domain_confirmed_decisive_claim(tmp_path) -> None:
     write_artifact(tmp_path)
     state = RunState(entry="toy")
-    registry = build_core_registry()
+    registry = build_debate_registry()
     claim = registry.call(
         "record_claim",
         {

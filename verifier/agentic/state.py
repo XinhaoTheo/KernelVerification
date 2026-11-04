@@ -294,4 +294,4 @@ class RunState:
 
 
 def enum_value(value: Enum | str) -> str:
-    return value.value if isinstance(value, Enum) else value
+    return value.value if isinstance(value, Enum) else str(value)

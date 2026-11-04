@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from verifier.agentic.agents.base import LLMAgent
+from verifier.agentic.debate.agents.base import DebateAgent
 from verifier.agentic.llm import LLMClient
 from verifier.agentic.state import Role
 
@@ -35,8 +35,8 @@ Rules:
 """.strip()
 
 
-def build_skeptic_agent(llm_client: LLMClient, *, max_tokens: int = 4096) -> LLMAgent:
-    return LLMAgent(
+def build_skeptic_agent(llm_client: LLMClient, *, max_tokens: int = 4096) -> DebateAgent:
+    return DebateAgent(
         role=Role.SKEPTIC,
         instructions=_SKEPTIC_INSTRUCTIONS,
         llm_client=llm_client,

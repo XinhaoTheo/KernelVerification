@@ -2,7 +2,7 @@
 
 The default verifier uses **one agent with tools**, called Solo. It reads the kernel and problem description, runs experiments, checks the evidence, and records a decision. The same agent can call the model and tools more than once.
 
-Debate remains available through `--method debate`. The no-tool single-call method and Allclose remain separate benchmark commands. A normal verification run does not start these methods.
+Other methods are not part of the normal verification command. Debate, a four-role method, has its own command, `kv-agentic-debate`, and is described in [docs/debate.md](docs/debate.md). The no-tool single-call method and Allclose are separate benchmark programs under `benchmark_fn_fp/eval_scripts/`.
 
 ```bash
 uv run kv-agentic-run elem_add --provider fireworks
@@ -10,7 +10,7 @@ uv run kv-agentic-run elem_add --provider fireworks
 
 Set `FIREWORKS_API_KEY` in `.env` before this command. Verification probes use the machine that runs the verifier. Use the Modal benchmark runner below for remote GPU execution.
 
-The shared runtime records evidence for both Solo and Debate:
+The runtime records evidence as follows:
 
 ```text
 Agents decide what to investigate.
@@ -51,7 +51,7 @@ agentic verification step that runs each time we want a trust decision.
 
 The diagram below shows how those two steps connect to the verifier's runtime design.
 Skills guide how the agents investigate, agents send structured tool calls, and the
-Orchestrator owns the state and runs the selected method. The diagram shows the optional Debate workflow.
+Orchestrator owns the state and runs the agent. The diagram shows the optional Debate workflow; Solo uses the same runtime with one agent.
 
 <p align="center">
   <img src="assets/readme/kv.drawio.svg" alt="Overall multi-agent kernel verification pipeline" width="100%">
@@ -63,7 +63,7 @@ Orchestrator owns the state and runs the selected method. The diagram shows the 
   problem and save the resulting artifact under `dataset/<entry>/`. This step is only about
   producing a self-contained folder with `problem.txt`, `kernel.py`, `test.py`, seeds, and
   metadata. The verifier does not treat the generator's test as the final authority.
-- **Step 2 — Agentic verification (`kv-agentic-run`)**: load the artifact and run Solo by default. The agent uses structured tool calls and records claims with evidence. Select Debate explicitly to use four roles.
+- **Step 2 — Agentic verification (`kv-agentic-run`)**: load the artifact and run Solo. The agent uses structured tool calls and records claims with evidence.
 
 ### Step 1 — Build the dataset
 
@@ -90,54 +90,11 @@ folder without depending on the original KernelAgent working directory.
 
 ### Step 2 — Agentic verification
 
-`kv-agentic-run` loads the artifact and starts Solo. Solo can inspect source, record claims, run probes, review evidence, and record a verdict. It uses `agents/solo.py` and the shared execution loop in `orchestrator.py`.
+`kv-agentic-run` loads the artifact and starts Solo. Solo inspects the source, records claims, runs probes, attaches evidence, and records a verdict. It uses `agents/solo.py` and `AgenticOrchestrator.run_solo` in `orchestrator.py`.
 
-The following four roles apply only to `--method debate`.
+A good claim names the condition under test, the possible wrong behavior, the reason the source or contract makes it likely, and its scope (`in_scope`, `out_of_scope`, or `unknown`). Solo runs a probe for each claim with `run_claim_probe`, then reads the result with `finalize_probe_evidence`, which attaches the evidence and sets the claim status. Probe code runs in the local runtime, not inside the LLM.
 
-#### 2.1 Describer
-
-The Describer explains what the kernel appears to implement. It may inspect `problem.txt`,
-`kernel.py`, or other artifact files, but it does not record claims or make a verdict. The
-goal is to give the later agents a clear implementation summary without turning that summary
-into evidence by itself.
-
-It also keeps a compact description model that later agents can ask to clarify.
-
-#### 2.2 Skeptic
-
-The Skeptic raises concrete, testable claims about possible bugs. A good claim names:
-
-- the condition being tested.
-- the possible wrong behavior.
-- why the source or benchmark context makes the claim likely.
-- whether the case is `in_scope`, `out_of_scope`, or `unknown`.
-
-The Skeptic is limited to a small number of claims per turn. This is intentional. We want the
-highest-risk claims first, not a long list of guesses.
-
-#### 2.3 Experimenter
-
-Within Debate, the Experimenter is the role that runs probes. It does not directly execute Python
-or CUDA by itself. It calls local tools such as `run_claim_probe`, then reads the returned
-tool event with `finalize_probe_evidence` or the lower-level evidence tools. Probe code runs
-locally in the runtime, not inside the LLM.
-
-For each important claim, the Experimenter should either confirm it, rebut it, or mark it
-inconclusive with evidence.
-
-#### 2.4 Skeptic review and Judge
-
-After evidence is added, the Skeptic must review the latest ledger. If there are no more
-high-quality in-scope claims, it records `record_no_new_claims`.
-
-The Judge then reads the run state, claims, evidence, tool events, and skeptic review. It can
-either:
-
-- call `record_verdict` with `trust`, `reject`, or `needs_more_evidence`.
-- call `request_more_debate` when more investigation is needed and debate budget remains.
-
-The Judge participates at the end of each debate round once claim coverage and skeptic review
-requirements are satisfied.
+Solo has a fixed number of rounds (10 by default). The last round is reserved for the decision: the orchestrator marks each open claim as inconclusive, tells Solo that it must record a verdict, and gives it up to three turns to do so. The verdict then records which claims were unresolved.
 
 ---
 
@@ -170,7 +127,7 @@ every role goes through it, and no agent ever calls another agent directly.
 
 ```mermaid
 flowchart LR
-    Agents["Solo by default<br/>Four roles when Debate is selected"]
+    Agents["Solo agent"]
     Orch{{"Orchestrator"}}
     Tools[["Tools<br/>(role-scoped)"]]
     State[("Shared State<br/>(RunState)")]
@@ -186,45 +143,16 @@ An open claim leads to a targeted probe, the runtime records the raw tool result
 agent interprets that result before attaching it as evidence and updating the claim
 status. A raw observation is not treated as evidence until it is linked to a concrete claim.
 
-**Debate role examples.** Solo can also record claims, run probes, attach evidence, and record its own verdict (`verifier/agentic/tools/*.py`).
+Typical Solo tool calls (`verifier/agentic/tools/*.py`):
 
-| Agent | Tool call | Reads before running (input) | Writes after running (output) |
-|---|---|---|---|
-| Skeptic | `record_claim(statement, scope, ...)` | 🟣 Description — kernel contract, so the claim is grounded in something concrete | 🔵 Claims — new claim appended, `status=open` |
-| Experimenter | `run_claim_probe(claim_id, code)` | 🔵 Claims — the claim's own statement<br>⚪ Input — kernel.py / test.py source | 🟠 Run Log — raw ToolEvent recorded; not evidence yet |
-| Experimenter | `finalize_probe_evidence(event_id, claim_id, supports)` | 🟠 Run Log — that ToolEvent's raw output | 🔵 Claims — evidence attached + status updated on the same claim, atomically |
-| Skeptic | `record_no_new_claims()` | 🔵 Claims — are they all resolved yet? | 🟡 Convergence / Skeptic Review — decision |
-| Judge | `request_more_debate(reason)` | 🔵 Claims + 🟡 Convergence / Skeptic Review | 🟡 Convergence — `more_debate` request + reason |
-| Judge | `record_verdict(verdict, confidence, reason, ...)` | 🔵 Claims + 🟡 Convergence / Skeptic Review | 🟢 Verdict — terminal, set exactly once, then the workflow stops |
+| Tool call | Reads before running (input) | Writes after running (output) |
+|---|---|---|
+| `record_claim(statement, scope, ...)` | ⚪ Input — kernel contract, so the claim is grounded in something concrete | 🔵 Claims — new claim appended, `status=open` |
+| `run_claim_probe(claim_id, code)` | 🔵 Claims — the claim's own statement<br>⚪ Input — kernel.py / test.py source | 🟠 Run Log — raw ToolEvent recorded; not evidence yet |
+| `finalize_probe_evidence(event_id, supports, summary)` | 🟠 Run Log — that ToolEvent's raw output | 🔵 Claims — evidence attached + status updated on the same claim, atomically |
+| `record_verdict(verdict, confidence, reason, ...)` | 🔵 Claims + 🟡 Convergence | 🟢 Verdict — terminal, set exactly once, then the run stops |
 
-**Debate role permissions** (from `ToolRegistry.register(allowed_roles=...)`, enforced in code by `ToolRegistry.authorize`):
-
-| Tool group | Describer | Skeptic | Experimenter | Judge |
-|---|:---:|:---:|:---:|:---:|
-| `inspect_problem` · `inspect_kernel_source` · `list_artifact_files` · `read_artifact_file` · `read_claim_ledger` | ✅ | ✅ | ✅ | ✅ |
-| `request_description` · `retrieve_experiment_history` | | ✅ | ✅ | ✅ |
-| `record_description_update` | ✅ | | | |
-| `record_claim` · `record_no_new_claims` | | ✅ | | |
-| `append_evidence` · `update_claim_status` · `run_python_probe` · `run_claim_probe` · `finalize_probe_evidence` | | | ✅ | |
-| `request_more_debate` · `record_verdict` | | | | ✅ |
-| `load_artifact` (deterministic context-loading step, not agent-invoked) | | | | |
-
-Solo uses one investigation loop and records its own verdict. Debate has two loops:
-
-- the **debate round loop**, where Describer and Skeptic can add or refine claims.
-- the **claim coverage loop**, where Experimenter must gather evidence for open claims before
-  Judge can finalize.
-
-The optional Debate workflow is:
-
-```text
-describer
-skeptic
-experimenter until open claims are covered
-skeptic review
-judge
-repeat if judge requests more debate
-```
+The registry gives Solo every tool except `load_artifact`, which the orchestrator calls once to load the context. Debate adds four role-specific tools; see [docs/debate.md](docs/debate.md).
 
 ### 3.3 `verifier/agentic/protocol.py` — JSON tool-call protocol
 
@@ -246,19 +174,14 @@ The LLM is responsible for deciding what to investigate. The local runtime is re
 reading files, running probes, updating ledgers, and writing artifacts. This separates reasoning
 from execution.
 
-### 3.4 `verifier/agentic/agents/` — the four roles
+### 3.4 `verifier/agentic/agents/` — the Solo agent
 
-Current roles:
-
-| Agent | Responsibility |
+| File | Responsibility |
 |---|---|
-| `describer.py` | explain implementation, maintain the description model, and answer clarification requests |
-| `skeptic.py` | raise concrete bug claims and later review whether new claims remain |
-| `experimenter.py` | run local probes and attach evidence to claims |
-| `judge.py` | decide final verdict or request more debate |
+| `solo.py` | instructions and skills for the Solo verifier |
+| `base.py` | `LLMAgent`: builds the prompt from the run state, calls the model, and parses the tool calls |
 
-Each role loads the skill files that match its work. Skills guide agent behavior, while tools
-perform the actual local actions.
+The Debate role agents are in `verifier/agentic/debate/agents/`.
 
 ### 3.5 `verifier/agentic/skills/` — verification guidance
 
@@ -266,16 +189,18 @@ Skills are markdown instructions added to agent prompts. They are not executable
 help agents follow the same verification rules while still choosing what to investigate for each
 kernel.
 
-| Skill | Read by | Used during |
-|---|---|---|
-| `kernel-verification.md` | Describer, Skeptic, Experimenter, Judge | the full evidence-driven workflow |
-| `evidence-driven-review.md` | Describer, Skeptic, Experimenter, Judge | source review, evidence review, and the final decision |
-| `claim-lifecycle.md` | Skeptic, Experimenter, Judge | claim creation, evidence updates, and claim review |
-| `experiment-design.md` | Experimenter | probe design and result collection |
-| `adversarial-precision.md` | Describer, Skeptic, Experimenter, Judge | kernels with softmax, activations, selection, or low precision |
-| `metric-selection.md` | Skeptic, Experimenter, Judge | choosing probe metrics and judging results |
-| `scope-policy.md` | Skeptic, Experimenter, Judge | deciding whether a claim belongs to the benchmark input domain |
-| `convergence.md` | Judge | deciding whether to finish or request another debate round |
+| Skill | Used during |
+|---|---|
+| `kernel-verification.md` | the full evidence-driven workflow |
+| `evidence-driven-review.md` | source review, evidence review, and the final decision |
+| `claim-lifecycle.md` | claim creation, evidence updates, and claim review |
+| `experiment-design.md` | probe design and result collection |
+| `adversarial-precision.md` | kernels with softmax, activations, selection, or low precision |
+| `metric-selection.md` | choosing probe metrics and judging results |
+| `scope-policy.md` | deciding whether a claim belongs to the benchmark input domain |
+| `convergence.md` | Debate only: deciding whether to finish or request another round |
+
+Solo loads every skill except `convergence.md`. [docs/debate.md](docs/debate.md) lists the skills for each Debate role.
 
 Skills provide guidance, not a fixed checklist. Agents decide which guidance matters for the
 current kernel, and the Orchestrator keeps the workflow within its budgets and state rules.
@@ -291,21 +216,17 @@ Tools are small and focused. They provide actions, not fixed verification policy
 | `inspect_kernel_source` | read numbered slices of `kernel.py` |
 | `list_artifact_files` | list files inside the artifact |
 | `read_artifact_file` | read a controlled file inside the artifact |
-| `request_description` | ask the Describer to clarify source, contract, probe, or verdict ambiguity |
-| `record_description_update` | Describer writes a structured update to the shared description model |
 | `record_claim` | add one concrete claim to the ledger |
 | `read_claim_ledger` | read current claims and evidence |
-| `record_no_new_claims` | let Skeptic state that latest evidence was reviewed |
 | `append_evidence` | attach evidence manually to a claim |
 | `update_claim_status` | set `open`, `confirmed`, `rebutted`, or `inconclusive` |
 | `run_python_probe` | run exploratory or debugging Python that is not tied to a claim |
 | `run_claim_probe` | run Python for an existing claim and return an evidence draft linked to it |
 | `finalize_probe_evidence` | consume a `run_claim_probe` result and update the claim |
 | `retrieve_experiment_history` | read prior probe history |
-| `request_more_debate` | let Judge ask for another round |
 | `record_verdict` | write the final verdict |
 
-The tool registry validates required arguments and records both successful and failed tool
+Debate adds four tools to these; see [docs/debate.md](docs/debate.md). The tool registry validates required arguments and records both successful and failed tool
 events. Tool failures are part of the transcript and can themselves become evidence.
 
 `run_python_probe` and `run_claim_probe` use the same local Python runner. The first is for free
@@ -395,10 +316,9 @@ that ledger.
 |---|---|---|
 | `history` | agent turns | what each agent said and requested |
 | `tool_events` | local tool calls | what was actually read, executed, or changed |
-| `claims` | Skeptic + ledger tools | the possible bugs under investigation |
-| `evidence` | Experimenter + tools | source/probe support for each claim |
-| `skeptic_review` | `record_no_new_claims` | Skeptic reviewed latest evidence and found no new high-quality claims |
-| `verdict` | Judge | final trust decision |
+| `claims` | Solo + ledger tools | the possible bugs under investigation |
+| `evidence` | Solo + probe tools | source/probe support for each claim |
+| `verdict` | Solo | final trust decision |
 
 Verdict values:
 
@@ -447,20 +367,19 @@ kernel_verification/
 │   ├── build_dataset.py      # kv-build
 │   ├── dataset.py            # artifact load/save helpers
 │   ├── gpu_pick.py           # optional GPU selection helper
-│   ├── agentic_run.py        # kv-agentic-run CLI
+│   ├── agentic_run.py        # kv-agentic-run CLI (Solo)
 │   └── agentic/
-│       ├── orchestrator.py   # agent loop, claim coverage, convergence
+│       ├── orchestrator.py   # tool dispatch and the Solo loop
+│       ├── cli.py            # argument and batch helpers shared by both commands
 │       ├── protocol.py       # JSON response parsing
 │       ├── state.py          # RunState, Turn, ToolEvent, Claim, Evidence
 │       ├── ledger.py         # claim/evidence mutation rules
 │       ├── persistence.py    # run.json, transcript.md, replay loading
 │       ├── llm.py            # Anthropic/OpenAI provider adapter
 │       ├── agents/
-│       │   ├── solo.py       # default verifier
-│       │   ├── describer.py
-│       │   ├── skeptic.py
-│       │   ├── experimenter.py
-│       │   └── judge.py
+│       │   ├── base.py       # LLMAgent
+│       │   └── solo.py       # default verifier
+│       ├── debate/           # optional Debate method, see docs/debate.md
 │       ├── tools/
 │       │   ├── artifacts.py
 │       │   ├── claims.py
@@ -479,6 +398,7 @@ kernel_verification/
 │           └── convergence.md
 ├── tests/                    # unit tests for protocol, tools, workflow, persistence
 ├── docs/
+│   ├── debate.md                 # optional Debate method
 │   ├── ARCHITECTURE_REVIEW.md    # known architecture gaps and fixes applied
 │   ├── agentic_roadmap.md        # design roadmap for the refactor
 │   ├── agentic_optimization_plan.md
@@ -553,35 +473,20 @@ uv run kv-agentic-run --all --dry-run
 
 Dry-run does not call an LLM. It is useful for checking artifact loading and saved run files.
 
-### 6.4 Run Solo with tools (default)
+### 6.4 Run Solo
 
 ```bash
 uv run kv-agentic-run elem_add \
   --provider openai \
   --model gpt-5 \
-  --max-turns 10
+  --max-rounds 10
 ```
 
-Omitting the method selects Solo. `--method solo` selects the same method explicitly. A single agent can make several model and tool calls during one verification run.
+A single agent can make several model and tool calls during one verification run. Solo has 10 rounds by default. `--max-rounds` overrides `AGENTIC_MAX_ROUNDS`, which overrides this default. The last round is reserved for the verdict and can use up to three model calls. The round count is not a total model-call limit. The token and tool budget controls still apply.
 
-Solo defaults to 10 investigation rounds. Debate defaults to 4 rounds. An explicit round option overrides `AGENTIC_MAX_ROUNDS`, which overrides these defaults. Legacy custom role selections retain their one-round fallback. The final round can use extra model calls to record a decision. The round count is not a total model-call limit. The existing token and tool budget controls still apply.
+### 6.5 Other methods
 
-### 6.5 Run Debate explicitly
-
-```bash
-uv run kv-agentic-run elem_add \
-  --provider openai \
-  --model gpt-5 \
-  --method debate \
-  --max-debate-rounds 5 \
-  --min-debate-rounds-before-judge 2 \
-  --max-claim-rounds 3 \
-  --max-claim-rounds-per-claim 3 \
-  --tool-budget 150 \
-  --max-tokens 4096
-```
-
-This command selects the four-role workflow. Solo does not start these roles. The existing `--agent` and `--agents` options remain available for explicit role selection. Use only one selection option per command.
+Debate has its own command, `kv-agentic-debate`; see [docs/debate.md](docs/debate.md). The no-tool single-call and Allclose baselines are benchmark programs; see [benchmark_fn_fp/README.md](benchmark_fn_fp/README.md).
 
 ### 6.6 Run every dataset entry
 
@@ -591,7 +496,7 @@ uv run kv-agentic-run --all \
   --run-dir /tmp/kv-agentic-full-run \
   --provider openai \
   --model gpt-5 \
-  --max-turns 10 \
+  --max-rounds 10 \
   --tool-budget 150 \
   --max-tokens 4096
 ```
@@ -607,24 +512,19 @@ When `--all` is used with `--run-dir`, each entry gets a subdirectory:
 ```bash
 uv run kv-agentic-run elem_add \
   --replay-run /tmp/kv-agentic-full-run/elem_add/run.json \
-  --provider openai \
-  --agent judge
+  --provider openai
 ```
 
-Replay loads the saved `RunState` and continues from it.
+Replay loads the saved `RunState` and continues it with Solo.
 
 ### 6.8 Useful loop controls
 
 | Option | Meaning |
 |---|---|
-| `--method solo\|debate` | select the method; default is Solo |
-| `--max-turns` | maximum rounds for the selected method; accepts the existing `--max-debate-rounds` and `--max-rounds` aliases |
-| `--min-debate-rounds-before-judge` | force at least this many debate rounds before Judge |
-| `--max-claim-rounds` | baseline Experimenter rounds allowed for claim coverage |
-| `--max-claim-rounds-per-claim` | dynamic Experimenter budget per uncovered claim |
+| `--max-rounds` | maximum Solo rounds, including the final decision round; `--max-turns` is an alias |
 | `--tool-budget` | stop after this many tool calls |
-| `--stop-when-no-open-claims` | stop early when all claims are resolved |
-| `--no-require-claim-coverage` | allow Judge even when open claims lack evidence |
+| `--max-tokens` | maximum output tokens for each model call |
+| `--dry-run` | load the artifact and write the run files without calling a model |
 
 ---
 
@@ -637,7 +537,7 @@ run.json
 claims.json
 tool_events.jsonl
 transcript.md
-verdict.json        # only when Judge records a verdict
+verdict.json        # only when a verdict is recorded
 probes/             # only when probe tools are used
 ```
 
@@ -647,7 +547,7 @@ probes/             # only when probe tools are used
 | `run.json` | humans + code | complete structured state for replay and automated analysis |
 | `claims.json` | humans + code | claim ledger only |
 | `tool_events.jsonl` | humans + code | one tool execution per line, useful for batch analysis |
-| `verdict.json` | humans + code | final Judge verdict |
+| `verdict.json` | humans + code | final verdict |
 | `probes/*_probe.py` | humans | exact Python probe code generated by the agent |
 | `probes/*_stdout.txt` | humans | captured stdout from the probe |
 | `probes/*_stderr.txt` | humans | captured stderr from the probe |
@@ -675,12 +575,10 @@ The best debugging path is usually:
   into a formal spec. A reject verdict is guarded against obvious out-of-scope claims, but
   harder scope cases still depend on the agents reading `problem.txt`, `test.py`, and metadata.
 
-- **Probe quality varies.** Experimenter-generated probes are saved and easy to review, but the
-  first probe may not be the best probe. The workflow allows more debate rounds so agents can
-  review and improve the evidence.
+- **Probe quality varies.** Agent-generated probes are saved and easy to review, but the first probe may not be the best probe. Solo can run more probes in later rounds to improve the evidence.
 
 - **Runtime cost can be high.** Full dataset verification calls LLM APIs many times and may
-  run GPU probes. Use `--tool-budget`, smaller debate budgets, or single-entry runs while
+  run GPU probes. Use `--tool-budget`, a smaller `--max-rounds`, or single-entry runs while
   debugging.
 
 - **`decisive_claims` is currently shared across verdict types.** For `reject`, it means the

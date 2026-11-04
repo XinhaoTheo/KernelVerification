@@ -9,7 +9,7 @@ from typing import cast
 
 from verifier.agentic.llm import LLMClient
 from verifier.agentic.protocol import AgentResponse, ProtocolError, parse_agent_response
-from verifier.agentic.state import ClaimStatus, JsonValue, Role, RunState
+from verifier.agentic.state import ClaimStatus, JsonValue, Role, RunState, enum_value
 
 _DEFAULT_SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 
@@ -23,16 +23,8 @@ class LLMAgent:
     max_tokens: int = 4096
 
     def act(self, *, state: RunState, tools: list[dict[str, JsonValue]]) -> AgentResponse:
-        budget = getattr(self.llm_client, "_output_budget", None)
-        max_tokens = (budget.role_limit(self.max_tokens, role_name(self.role))
-                      if budget is not None else self.max_tokens)
+        max_tokens = self.turn_max_tokens()
         user_prompt = self.build_user_prompt(state=state)
-        if budget is not None and budget.debate_closeout and role_name(self.role) != Role.SOLO.value:
-            user_prompt += "\n\n=== Output budget ===\n" + json.dumps(budget.prompt_notice())
-            user_prompt += ("\nOutput usage includes reasoning. Keep this turn focused; do not spend "
-                            "the entire allowance planning a large probe before obtaining evidence.")
-        else:
-            pass
         text = self.llm_client.call(
             system=self.build_system_prompt(),
             user=user_prompt,
@@ -50,6 +42,11 @@ class LLMAgent:
         else:
             pass
         return response
+
+    def turn_max_tokens(self) -> int:
+        # Test doubles and unbudgeted clients have no output budget.
+        budget = getattr(self.llm_client, "output_budget", None)
+        return budget.limit(self.max_tokens) if budget is not None else self.max_tokens
 
     def build_system_prompt(self) -> str:
         parts = [
@@ -77,7 +74,7 @@ class LLMAgent:
             [
                 "=== Current Run State ===",
                 json.dumps(
-                    state_for_prompt(state, role=role_name(self.role)),
+                    state_for_prompt(state, role=enum_value(self.role)),
                     indent=2,
                     sort_keys=True,
                     default=str,
@@ -191,9 +188,6 @@ def limit_for(path: str) -> int:
     return best
 
 
-def role_name(role) -> str:
-    return role.value if isinstance(role, Role) else str(role)
-
 
 def claims_for_prompt(state: RunState, *, role: str | None) -> list[dict[str, JsonValue]]:
     """Compact settled claims while retaining evidence needed to review a rejection."""
@@ -206,7 +200,7 @@ def claims_for_prompt(state: RunState, *, role: str | None) -> list[dict[str, Js
     for claim in state.claims:
         data = claim.to_dict()
         # Inconclusive claims still need investigation, so retain their detail.
-        resolved = status_value(claim.status) in {
+        resolved = enum_value(claim.status) in {
             ClaimStatus.CONFIRMED.value,
             ClaimStatus.REBUTTED.value,
         }
@@ -223,7 +217,7 @@ def claims_for_prompt(state: RunState, *, role: str | None) -> list[dict[str, Js
         if resolved:
             data.pop("rationale", None)
             # Confirmed claims can support rejection, so retain their contract evidence.
-            if status_value(claim.status) == ClaimStatus.REBUTTED.value:
+            if enum_value(claim.status) == ClaimStatus.REBUTTED.value:
                 for key in ("scope_evidence", "scope_rationale"):
                     data.pop(key, None)
             else:
@@ -260,7 +254,7 @@ def state_for_prompt_unbounded(state: RunState, *, role: str | None = None) -> d
         "open_description_tasks": [
             task.to_dict()
             for task in state.description_tasks
-            if status_value(task.status) == "open"
+            if enum_value(task.status) == "open"
         ],
         "recent_description_updates": [update.to_dict() for update in state.description_updates[-5:]],
         "tool_events": [event.to_dict() for event in state.tool_events[-12:]],
@@ -279,16 +273,13 @@ def claim_coverage(state: RunState) -> dict[str, JsonValue]:
     open_claim_ids = [
         claim.id
         for claim in state.claims
-        if status_value(claim.status) == ClaimStatus.OPEN.value
+        if enum_value(claim.status) == ClaimStatus.OPEN.value
     ]
     return cast(dict[str, JsonValue], {
         "open_claim_ids": open_claim_ids,
         "all_open_claims_have_evidence": not open_claim_ids,
     })
 
-
-def status_value(status) -> str:
-    return status.value if hasattr(status, "value") else str(status)
 
 
 def truncate(text: str, limit: int) -> str:
